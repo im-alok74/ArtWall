@@ -9,6 +9,7 @@ import { ensureArtistProfile } from "@/lib/artist-profiles";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db/index";
 import { user as userTable } from "@/lib/db/schema";
+import { signInRedirectPath, studioReturnPath } from "@/lib/sign-in-redirect";
 
 export const metadata: Metadata = {
   title: { default: "Studio", template: "%s | ArtWall Studio" },
@@ -24,9 +25,12 @@ export default async function StudioLayout({
   // so every page beneath it is covered by one check rather than eleven.
   if (!features.studio) redirect("/join");
 
-  const session = await auth.api.getSession({ headers: await headers() });
+  const requestHeaders = await headers();
+  const session = await auth.api.getSession({ headers: requestHeaders });
+  // The proxy normally redirects anonymous visitors first; this is the
+  // backstop. It resumes at the page they asked for, not always /studio.
   if (!session?.user)
-    redirect(`/sign-in?callbackUrl=${encodeURIComponent("/studio")}`);
+    redirect(signInRedirectPath(studioReturnPath(requestHeaders.get("x-pathname"))));
 
   // Only the FIRST-EVER accidental auto-creation is the bug: a user who has
   // never answered "What brings you to ArtWall?" (onboardingPersona still

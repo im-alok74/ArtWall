@@ -2,6 +2,8 @@ import { buildCsp, buildCspReportOnly } from "@artwall/security";
 import { createServerClient } from "@supabase/ssr";
 import { NextRequest, NextResponse } from "next/server";
 
+import { isStudioPath, signInRedirectPath } from "@/lib/sign-in-redirect";
+
 // SEC-2.03: the CSP in next.config.ts used to allow 'unsafe-inline' for
 // script-src, which defeats the point of a CSP against XSS — any injected
 // <script> tag runs. Nonces let the framework's own scripts (and the inline
@@ -45,6 +47,13 @@ export async function proxy(request: NextRequest) {
   // with headers applied and no session, rather than throwing on every route.
   // getSessionUser() independently returns null, so the app reads as signed
   // out — the safe direction.
+  //
+  // `signedOut` is true only when Supabase positively reports no session at
+  // all. Any error (expired token, JWKS fetch failure) leaves it false: this is
+  // an optimistic check, so when it cannot tell it lets the request through and
+  // the route gates decide.
+  let signedOut = false;
+
   if (supabaseUrl && supabaseKey) {
     const supabase = createServerClient(supabaseUrl, supabaseKey, {
       cookies: {
@@ -72,10 +81,25 @@ export async function proxy(request: NextRequest) {
     // the per-route gates in features/physical-wall/authorize.ts are what
     // actually deny access, and they re-resolve the actor themselves.
     try {
-      await supabase.auth.getClaims();
+      const { data, error } = await supabase.auth.getClaims();
+      signedOut = !data && !error;
     } catch (error) {
       console.error("[auth] Session refresh failed", error);
     }
+  }
+
+  // Without this, every /studio page still renders for an anonymous visitor (a
+  // layout redirect does not stop sibling pages) and each one throws
+  // "Unauthorized" from its own data fetch. Redirecting here means none of them
+  // run, and the visitor keeps their deep link.
+  if (signedOut && isStudioPath(request.nextUrl.pathname)) {
+    const target = new URL(
+      signInRedirectPath(request.nextUrl.pathname, request.nextUrl.search),
+      request.url
+    );
+    const redirect = NextResponse.redirect(target);
+    for (const cookie of response.cookies.getAll()) redirect.cookies.set(cookie);
+    response = redirect;
   }
 
   response.headers.set("Content-Security-Policy", cspHeader);
