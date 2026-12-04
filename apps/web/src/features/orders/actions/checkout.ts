@@ -5,7 +5,7 @@ import { z } from "zod";
 import { addressSchema } from "@/features/orders/address";
 import { requireBuyer } from "@/features/orders/authorize";
 import { enforcePolicy } from "@/features/orders/rate-limit";
-import { createPendingOrder, releasePendingOrder } from "@/features/orders/checkout";
+import { createPendingOrder, expireOverdueCheckouts, releasePendingOrder } from "@/features/orders/checkout";
 import { settleCheckoutPayment } from "@/features/orders/settlement";
 import { attempt, inTransaction, newId, parseInput, PreconditionError, type Result } from "@/features/physical-wall/actions/shared";
 import {
@@ -14,6 +14,7 @@ import {
   isRazorpayConfigured,
   verifyPaymentSignature,
 } from "@/features/physical-wall/razorpay";
+import { expireCatalog } from "@/lib/catalog-cache";
 import { pool } from "@/lib/db/index";
 
 /**
@@ -53,7 +54,10 @@ export async function placeCheckout(raw: unknown): Promise<Result<CheckoutStart>
     if (!isRazorpayConfigured()) throw new PreconditionError("Online payment is not switched on yet.");
     const keyId = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID ?? process.env.RAZORPAY_KEY_ID ?? "";
 
+    // In its own transaction, so lapsed holds stay released even if this checkout fails.
+    await inTransaction((client) => expireOverdueCheckouts(client));
     const order = await inTransaction((client) => createPendingOrder(client, buyer, address, idempotencyKey, onlyArtworkId));
+    expireCatalog(); // the works are now reserved
     const base = { orderId: order.orderId, orderNumber: order.orderNumber, amountPaise: order.totalPaise, currency: "INR" as const, keyId };
     if (order.status === "paid") return { ...base, status: "paid" as const, providerOrderId: order.providerOrderId };
     if (order.status !== "pending_payment") throw new PreconditionError("That checkout has expired. Start again from your cart.");
@@ -73,6 +77,7 @@ export async function placeCheckout(raw: unknown): Promise<Result<CheckoutStart>
       await inTransaction((client) => releasePendingOrder(client, order.orderId, "cancelled", { kind: "system", id: null })).catch((e) =>
         console.error("[orders] could not release after Razorpay failure", e)
       );
+      expireCatalog();
       throw new PreconditionError("We couldn't start the payment. Nothing was charged. Please try again.");
     }
   });
@@ -114,6 +119,7 @@ export async function verifyCheckoutPayment(raw: unknown): Promise<Result<{ stat
       amountPaise: payment.amount,
       currency: payment.currency,
     });
+    expireCatalog();
     if (outcome.result === "refund-queued") {
       throw new PreconditionError(`We could not confirm this order (${outcome.reason}). Your payment is being refunded automatically.`);
     }
@@ -175,6 +181,7 @@ export async function cancelCheckout(raw: unknown): Promise<Result<null>> {
       return releasePendingOrder(client, orderId, "cancelled", { kind: "buyer", id: buyer.id });
     });
     if (!released) throw new PreconditionError("That checkout is no longer waiting for payment.");
+    expireCatalog();
     return null;
   });
 }

@@ -195,6 +195,16 @@ export function isOwnAsset(url: string, folder: string): boolean {
   );
 }
 
+/** True when `url` delivers the asset `publicId` (so a moderation verdict on the id covers the URL). */
+export function isUrlOfAsset(url: string, publicId: string): boolean {
+  try {
+    const path = decodeURIComponent(new URL(url).pathname).replace(/\.[a-z0-9]+$/i, "");
+    return publicId.length > 0 && path.endsWith(`/${publicId}`);
+  } catch {
+    return false;
+  }
+}
+
 export type ModerationVerdict = "approved" | "rejected" | "pending" | "none";
 
 /**

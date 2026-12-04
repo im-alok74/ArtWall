@@ -1,6 +1,6 @@
 import "server-only";
 
-import { classifyCartRow, ISSUE_MESSAGES, type CartIssue } from "@/features/orders/cart-rules";
+import { classifyCartRow, EXHIBITION_LOCKED_SQL, ISSUE_MESSAGES, type CartIssue } from "@/features/orders/cart-rules";
 import { checkoutTotals, groupBySeller, type SellerGroup } from "@/features/orders/money";
 import { getMarketplaceSettings, getOpenCommissionSplit } from "@/features/orders/settings";
 import { canViewCollection } from "@/features/collections/policy";
@@ -9,6 +9,7 @@ import { pool } from "@/lib/db/index";
 interface RawCartRow {
   artwork_id: string;
   curator_user_id: string | null;
+  exhibition_locked: boolean;
   title: string | null;
   image: string | null;
   seller_id: string | null;
@@ -65,6 +66,7 @@ export async function loadCart(buyerId: string, onlyArtworkId: string | null = n
   const { rows } = await pool.query<RawCartRow>(
     `select c.artwork_id, c.curator_user_id, a.title, a."imageUrl" as image, a."userId" as seller_id,
             p."displayName" as seller_name, a.status, a."isPublic" as is_public, p.published as seller_published, a.price_paise as price,
+            ${EXHIBITION_LOCKED_SQL} as exhibition_locked,
             ${ownHoldSql("c.artwork_id")} as held_by
      from cart_items c
      left join artworks a on a.id = c.artwork_id
@@ -78,7 +80,7 @@ export async function loadCart(buyerId: string, onlyArtworkId: string | null = n
       {
         artworkId: r.artwork_id,
         artwork: r.seller_id
-          ? { sellerId: r.seller_id, status: r.status ?? "", isPublic: Boolean(r.is_public), sellerPublished: Boolean(r.seller_published), pricePaise: r.price }
+          ? { sellerId: r.seller_id, status: r.status ?? "", isPublic: Boolean(r.is_public), sellerPublished: Boolean(r.seller_published), pricePaise: r.price, exhibitionLocked: Boolean(r.exhibition_locked) }
           : null,
       },
       buyerId
@@ -140,9 +142,10 @@ export async function addArtworksToCart(
   const result: AddResult = { added: 0, alreadyInCart: 0, skipped: [] };
   if (artworkIds.length === 0) return result;
   const { rows } = await pool.query<{
-    id: string; title: string; seller_id: string; status: string; is_public: boolean; seller_published: boolean | null; price: number | null;
+    id: string; title: string; seller_id: string; status: string; is_public: boolean; seller_published: boolean | null; price: number | null; exhibition_locked: boolean;
   }>(
-    `select a.id, a.title, a."userId" as seller_id, a.status, a."isPublic" as is_public, p.published as seller_published, a.price_paise as price
+    `select a.id, a.title, a."userId" as seller_id, a.status, a."isPublic" as is_public, p.published as seller_published, a.price_paise as price,
+            ${EXHIBITION_LOCKED_SQL} as exhibition_locked
      from artworks a left join artist_profiles p on p."userId" = a."userId" where a.id = any($1::text[])`,
     [artworkIds]
   );
@@ -152,7 +155,7 @@ export async function addArtworksToCart(
     const issue = classifyCartRow(
       {
         artworkId,
-        artwork: r ? { sellerId: r.seller_id, status: r.status, isPublic: r.is_public, sellerPublished: Boolean(r.seller_published), pricePaise: r.price } : null,
+        artwork: r ? { sellerId: r.seller_id, status: r.status, isPublic: r.is_public, sellerPublished: Boolean(r.seller_published), pricePaise: r.price, exhibitionLocked: r.exhibition_locked } : null,
       },
       buyerId
     );
@@ -189,7 +192,7 @@ export async function resolveCollectionForCart(
     `select artwork_id from collection_artworks where collection_id = $1 order by position, added_at`,
     [collectionId]
   );
-  const credited = c.type === "CURATOR" && c.visibility === "public" && c.curator_active;
+  const credited = c.type === "CURATOR" && c.visibility === "public" && c.curator_active && c.owner_id !== buyerId;
   return {
     artworkIds: items.rows.map((r) => r.artwork_id),
     attribution: { curatorUserId: credited ? c.owner_id : null, collectionId },

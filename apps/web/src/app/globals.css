@@ -217,6 +217,8 @@
 /* Motion + z-index scales are consumed by JS/inline styles rather than
    generating utility classes, so they live on :root instead of @theme. */
 :root {
+  /* Height of the fixed site header (h-18). The root layout offsets <main> by this. */
+  --header-h: 4.5rem;
   --duration-instant: 100ms;
   --duration-fast: 150ms;
   --duration-base: 220ms;
@@ -492,6 +494,10 @@
 }
 
 /* Studio application: warm archive paper, quiet chrome, image-first workspace. */
+/* The studio hides the site header, so it needs no room for it. */
+body:has(.studio-shell) {
+  --header-h: 0px;
+}
 body:has(.studio-shell) header:has(nav[aria-label="Primary"]),
 body:has(.studio-shell) footer {
   display: none;

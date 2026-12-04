@@ -3,6 +3,8 @@
 import { updateTag } from "next/cache";
 import { headers } from "next/headers";
 
+import { isOwnAsset } from "@/lib/cloudinary";
+
 import { ROSTER_TAG } from "@/features/waitlist/roster";
 
 import {
@@ -96,6 +98,11 @@ export async function joinWaitlist(
   // the database.
   if (parsed.data.website) {
     return { status: "success", founderNumber: 0, name: parsed.data.name };
+  }
+
+  const { artworkUrl, selfieUrl } = parsed.data;
+  if ((artworkUrl && !isOwnAsset(artworkUrl, "artwall/artwork")) || (selfieUrl && !isOwnAsset(selfieUrl, "artwall/selfie"))) {
+    return { status: "error", message: "That image could not be verified. Please upload it again." };
   }
 
   const headerList = await headers();

@@ -41,7 +41,7 @@ export default async function VirtualBuildingPage({
   const canPlace = await canPlaceVirtualArt();
 
   return (
-    <main className="mx-auto max-w-6xl px-6 pt-28 pb-16">
+    <main className="mx-auto max-w-6xl px-6 pt-10 pb-16">
       <p className="text-ink-muted text-label tracking-wider uppercase">Virtual Wall</p>
       <h1 className="text-display font-heading mt-3">{building.name}</h1>
       <p className="text-ink-muted mt-3">

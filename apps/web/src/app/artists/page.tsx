@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 export default async function ArtistsPage() {
   const artists = await getPublishedArtistProfiles();
   return (
-    <main className="px-5 pt-32 pb-16 sm:px-8 sm:pt-40 sm:pb-20 lg:px-16 lg:pt-48 lg:pb-24">
+    <main className="px-5 pt-14 pb-16 sm:px-8 sm:pt-22 sm:pb-20 lg:px-16 lg:pt-30 lg:pb-24">
       <section className="max-w-page mx-auto">
         <p className="text-signal text-eyebrow">ArtWall community</p>
         <h1 className="font-heading text-display mt-7 max-w-[18ch] text-balance">

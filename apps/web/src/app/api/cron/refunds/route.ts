@@ -1,5 +1,6 @@
 import { features } from "@/config/site";
 import { processOpenRefunds } from "@/features/physical-wall/refunds";
+import { expireCatalog } from "@/lib/catalog-cache";
 import { deadline, runCron } from "@/lib/cron";
 
 export const dynamic = "force-dynamic";
@@ -17,6 +18,11 @@ export async function GET(request: Request) {
   return runCron("refunds", request, async () => {
     const until = deadline(maxDuration);
     const r = await processOpenRefunds(20, until);
+    // Lapsed wall-slot holds otherwise wait for someone else to try booking.
+    if (features.physicalWall) {
+      const { releaseLapsedHolds } = await import("@/features/physical-wall/expiry");
+      await releaseLapsedHolds();
+    }
     const result = { ...r, refunded: r.processed, processed: r.scanned, errors: r.failed };
     if (!features.marketplaceCheckout) return result;
 
@@ -24,6 +30,7 @@ export async function GET(request: Request) {
     const { runOrderSweep } = await import("@/features/orders/fulfilment");
     const orderRefunds = await processOpenOrderRefunds(20, until);
     const sweep = await runOrderSweep(until);
+    if (sweep.expired + sweep.timedOut > 0) expireCatalog();
     return {
       ...result,
       processed: result.processed + orderRefunds.scanned + sweep.expired + sweep.timedOut + sweep.released,

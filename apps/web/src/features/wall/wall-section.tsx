@@ -17,7 +17,7 @@ export async function WallSection() {
 
   return (
     <section className="bg-background">
-      <div className="max-w-page mx-auto px-5 pt-32 pb-16 sm:px-8 sm:pt-40 sm:pb-20 lg:px-16 lg:pt-48 lg:pb-24">
+      <div className="max-w-page mx-auto px-5 pt-14 pb-16 sm:px-8 sm:pt-22 sm:pb-20 lg:px-16 lg:pt-30 lg:pb-24">
         <div className="mx-auto max-w-3xl text-center">
           <Eyebrow index="01" align="center">
             The Wall

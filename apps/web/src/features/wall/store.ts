@@ -239,11 +239,12 @@ export async function publishArtwork(
           artwork_public_id = excluded.artwork_public_id,
           artwork_width     = excluded.artwork_width,
           artwork_height    = excluded.artwork_height,
-          selfie_url        = excluded.selfie_url,
-          selfie_public_id  = excluded.selfie_public_id,
+          selfie_url        = coalesce(excluded.selfie_url, waitlist_entries.selfie_url),
+          selfie_public_id  = coalesce(excluded.selfie_public_id, waitlist_entries.selfie_public_id),
           artwork_title     = excluded.artwork_title,
           quote             = excluded.quote,
-          status            = excluded.status
+          -- Only a moderator un-hides: re-uploading must not undo that.
+          status            = case when waitlist_entries.status = 'hidden' then 'hidden' else excluded.status end
     returning founder_number
   `) as { founder_number: number | string }[];
 

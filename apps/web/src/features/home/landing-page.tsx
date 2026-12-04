@@ -52,7 +52,7 @@ export async function LandingPage() {
           text, not a carousel, the statement is the whole first screen, and
           the supporting line sits opposite it rather than beneath, so the eye
           crosses the page instead of running down a single column. */}
-      <section className="pt-32 pb-16 sm:pt-40 sm:pb-20 lg:pt-48 lg:pb-24">
+      <section className="pt-14 pb-16 sm:pt-22 sm:pb-20 lg:pt-30 lg:pb-24">
         <div className="max-w-page mx-auto px-5 sm:px-8 lg:px-16">
           <Eyebrow>Every wall, an exhibition</Eyebrow>
           <h1 className="font-heading text-display mt-8 max-w-[16ch] text-balance">

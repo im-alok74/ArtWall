@@ -52,7 +52,9 @@ export function MarketplaceHero({ slides }: { slides: readonly HeroSlide[] }) {
     // Full-bleed image panel with the copy overlaid, per the reference.
     // Dark fallback when a slide has no image, so text contrast never depends
     // on whether a photograph loaded.
-    <section className="relative isolate h-[clamp(26rem,62vh,38rem)] w-full overflow-hidden bg-neutral-900">
+    // min-height, not height: on a short or narrow screen the copy grows the
+    // panel instead of being clipped by it.
+    <section className="relative isolate flex min-h-[clamp(26rem,62vh,38rem)] w-full flex-col overflow-hidden bg-neutral-900">
       {slide.imageUrl && (
         <Image
           key={slide.imageUrl}
@@ -71,7 +73,7 @@ export function MarketplaceHero({ slides }: { slides: readonly HeroSlide[] }) {
         className="absolute inset-0 bg-gradient-to-r from-black/80 via-black/45 to-black/10"
       />
 
-      <div className="max-w-page relative mx-auto flex h-full flex-col justify-center px-5 sm:px-8 lg:px-16">
+      <div className="max-w-page relative mx-auto flex w-full flex-1 flex-col justify-center px-5 pt-12 pb-20 sm:px-8 lg:px-16">
         {/* aria-live so a screen reader is told the slide changed, polite so
             it never interrupts whatever is being read. */}
         <div aria-live="polite" aria-atomic="true">

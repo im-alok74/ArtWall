@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql, isNull } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "@/lib/db/index";
@@ -187,10 +187,12 @@ export async function respondToReview(input: {
       throw new PreconditionError("You have already responded to this review.");
     }
 
-    await db
+    const written = await db
       .update(artworkReviews)
       .set({ responseBody: parsed.body, responseAt: new Date(), updatedAt: new Date() })
-      .where(eq(artworkReviews.id, parsed.reviewId));
+      .where(and(eq(artworkReviews.id, parsed.reviewId), isNull(artworkReviews.responseBody)))
+      .returning({ id: artworkReviews.id });
+    if (!written.length) throw new PreconditionError("You have already responded to this review.");
 
     revalidatePath(`/artwork/${review.artworkId}`);
     return { id: parsed.reviewId };
@@ -248,10 +250,14 @@ export async function getArtworkReviews(artworkId: string): Promise<ReviewSummar
 
     if (rows.length === 0) return NO_REVIEWS;
 
-    const total = rows.reduce((sum, row) => sum + row.rating, 0);
+    const [stats] = await db
+      .select({ count: sql<number>`count(*)::int`, average: sql<number>`avg(${artworkReviews.rating})::float` })
+      .from(artworkReviews)
+      .where(eq(artworkReviews.artworkId, parsed));
+
     return {
-      count: rows.length,
-      average: Math.round((total / rows.length) * 10) / 10,
+      count: stats.count,
+      average: Math.round(stats.average * 10) / 10,
       reviews: rows.map((row) => ({
         ...row,
         reviewerName: row.reviewerName ?? "A verified buyer",

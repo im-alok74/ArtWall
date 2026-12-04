@@ -123,9 +123,11 @@ export async function escalateToHuman(
       .map((turn) => `${turn.role === "user" ? "Visitor" : "Assistant"}: ${turn.content}`)
       .join("\n\n");
 
-    const body = transcript
-      ? `${input.question}\n\n— Conversation with the ArtWall assistant —\n\n${transcript}`
-      : input.question;
+    // Over the cap, the oldest turns go: the latest exchange is why they escalated.
+    const head = `${input.question}\n\n— Conversation with the ArtWall assistant —\n\n`;
+    const room = Math.max(0, 2000 - head.length);
+    const tail = transcript.length > room ? `…${transcript.slice(transcript.length - room + 1)}` : transcript;
+    const body = transcript && room > 0 ? head + tail : input.question;
 
     await db.insert(inquiryMessages).values({
       id: newId("imsg"),

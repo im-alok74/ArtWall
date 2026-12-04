@@ -210,7 +210,8 @@ export async function unpublishCollection(collectionId: string): Promise<Result<
     const userId = await getUserId();
     const current = await loadOwnedCollection(cid, userId);
 
-    await db.update(collections).set({ publishedAt: null, updatedAt: new Date() }).where(eq(collections.id, cid));
+    // Visibility is what the public page checks, so unpublishing has to take it back too.
+    await db.update(collections).set({ publishedAt: null, visibility: "private", updatedAt: new Date() }).where(eq(collections.id, cid));
 
     revalidatePath("/studio/collections");
     revalidatePath(`/collections/${current.slug}`);
