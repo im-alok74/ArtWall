@@ -66,6 +66,7 @@ describe("headers", () => {
     const ro = buildCspReportOnly({ nonce: "N" });
     expect(ro).not.toContain("'unsafe-inline'");
     expect(ro).toContain("style-src 'self' 'nonce-N'");
+    expect(ro).not.toContain("upgrade-insecure-requests"); // ignored there, logs an error
   });
   it("static headers include HSTS, referrer and permissions policy", () => {
     const keys = STATIC_SECURITY_HEADERS.map((h) => h.key);
