@@ -122,10 +122,10 @@ const PROVENANCE_RANK: Record<ProvenanceLevel, number> = { P0: 0, P1: 1, P2: 2, 
 const BINDING_RANK: Record<BindingLevel, number> = { B0: 0, B1: 1, B2: 2, B3: 3 };
 
 /**
- * BE-3.04/BC-3.15: the section-14 hard gate. An artwork is exhibitable only
- * when BOTH physical binding is verified AND blockchain provenance is
- * anchored — this is a literal AND, not "either dimension is enough".
- * Identity, COA and curation are not part of this specific gate; they gate
+ * BE-3.04/BC-3.15: the exhibition hard gate. An artwork is exhibitable only
+ * when the artist is identity verified AND physical binding is verified AND
+ * blockchain provenance is anchored — a literal AND, no dimension stands in
+ * for another. COA and curation are not part of this specific gate; they gate
  * other operations.
  *
  * BC-3.15: when the caller supplies the granular `provenanceLevel`/
@@ -149,6 +149,7 @@ export function canExhibit(facts: ExhibitFacts): Decision {
     ? PROVENANCE_RANK[trust.provenanceLevel] >= PROVENANCE_RANK.P3
     : trust.blockchainAnchored;
 
+  if (!trust.identityVerified) reasons.push("IDENTITY_NOT_VERIFIED");
   if (!bindingOk) reasons.push("PHYSICAL_BINDING_NOT_VERIFIED");
   if (!provenanceOk) reasons.push("BLOCKCHAIN_NOT_ANCHORED");
   return decide(reasons);

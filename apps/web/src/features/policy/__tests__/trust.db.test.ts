@@ -157,6 +157,8 @@ describe("loadTrustDimensions", () => {
     const artist = await makeUser();
     const art = await makeArtwork(artist.id);
 
+    await q(`update "user" set identity_verified = true where id = $1`, [artist.id]);
+
     const tagId = tid("tag");
     await q(`insert into art_tags (id, tag_uid) values ($1, $1)`, [tagId]);
     await q(`update art_tags set artwork_id = $2, bound_at = now(), bound_by = $3 where id = $1`, [

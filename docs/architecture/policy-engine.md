@@ -83,14 +83,15 @@ not yet done (see "What's not done" below).
 
 ## BE-3.04 — the section-14 hard gate, verbatim
 
-> An artwork is exhibitable only when physical binding is verified
+> An artwork is exhibitable only when the artist is identity verified, physical binding is verified
 > (cryptographic, B-level per Bible) AND blockchain provenance is anchored.
 
-`canExhibit` implements this as a literal AND over exactly two of the five
-trust dimensions — `physicalBindingVerified` and `blockchainAnchored`.
-Identity, COA and curation are **not** part of this gate; they gate other
-operations (`canSecondarySell`, `canList`, `canMint`). All four truth-table
-combinations are covered in `engine.test.ts`:
+`canExhibit` implements this as a literal AND over three of the five trust
+dimensions — `identityVerified`, `physicalBindingVerified` and
+`blockchainAnchored`. COA and curation are **not** part of this gate; they gate
+other operations (`canSecondarySell`, `canList`, `canMint`). An unverified
+artist is refused with `IDENTITY_NOT_VERIFIED` whatever the other two say. For
+a verified artist, all four combinations are covered in `engine.test.ts`:
 
 | physicalBindingVerified | blockchainAnchored | allow | reasons |
 |---|---|---|---|

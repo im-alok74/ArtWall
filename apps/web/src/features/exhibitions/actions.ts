@@ -174,9 +174,9 @@ export async function publishExhibition(
       if (exh.endDate! < exh.startDate!) throw new PreconditionError("The end date is before the start date.");
 
       // BE-3.03/BE-3.04: every artwork going on public display must clear the
-      // section-14 hard gate — physical binding verified AND blockchain
-      // anchored — read from the five real trust dimensions (BE-3.05), never
-      // from a collapsed status column.
+      // exhibition hard gate (artist identity, physical binding AND blockchain
+      // anchor), read from the real trust dimensions (BE-3.05), never from a
+      // collapsed status column.
       //
       // 0079: ONLY for a physical exhibition. A virtual one occupies no wall
       // slot — nothing ships, nothing is installed, no QR is bound — so Bible

@@ -15,6 +15,20 @@ const errorOf = (r: Result<unknown>) => (r.ok ? null : r.error);
 
 const complete = { startDate: "2032-01-01", endDate: "2032-01-31" };
 
+/** A bound tag and a minted commitment: the artwork's own half of the gate. */
+async function bindAndAnchor(art: string, userId: string) {
+  const tag = tid("tag");
+  await q(`insert into art_tags (id, tag_uid) values ($1, $1)`, [tag]);
+  await q(`update art_tags set artwork_id = $2, bound_at = now(), bound_by = $3 where id = $1`, [tag, art, userId]);
+  const mint = tid("mint");
+  await q(`insert into mint_commitments (id, artwork_id, user_id, leaf_hash, status) values ($1, $2, $3, $1, 'pending')`, [
+    mint,
+    art,
+    userId,
+  ]);
+  await q(`update mint_commitments set status = 'minted', token_id = '1', mint_tx_hash = '0xabc' where id = $1`, [mint]);
+}
+
 /**
  * BE-3.03/BE-3.04/BE-3.05: publishExhibition must reject when a member
  * artwork has no physical binding and no blockchain anchor — the exact
@@ -45,19 +59,22 @@ describe("exhibition publish policy gate (BE-3.03/3.04/3.05)", () => {
     expect(row.status).toBe("draft");
   });
 
-  it("allows publish once the member artwork is physically bound and blockchain anchored; writes the exhibition_status domain + the transition audit row", async () => {
+  it("rejects a bound and anchored artwork while its artist is not identity verified", async () => {
     const owner = await makeUser();
     const art = await makeArtwork(owner.id);
-    const tag = tid("tag");
-    await q(`insert into art_tags (id, tag_uid) values ($1, $1)`, [tag]);
-    await q(`update art_tags set artwork_id = $2, bound_at = now(), bound_by = $3 where id = $1`, [tag, art, owner.id]);
-    const mint = tid("mint");
-    await q(`insert into mint_commitments (id, artwork_id, user_id, leaf_hash, status) values ($1, $2, $3, $1, 'pending')`, [
-      mint,
-      art,
-      owner.id,
-    ]);
-    await q(`update mint_commitments set status = 'minted', token_id = '1', mint_tx_hash = '0xabc' where id = $1`, [mint]);
+    await bindAndAnchor(art, owner.id);
+    actAs(owner);
+    const id = data(await createExhibition({ title: `betest ${tid("show")}`, ...complete }));
+    data(await addArtworkToExhibition(id, art));
+
+    expect(errorOf(await publishExhibition(id))).toMatch(/IDENTITY_NOT_VERIFIED/);
+  });
+
+  it("allows publish once the member artwork is physically bound and blockchain anchored; writes the exhibition_status domain + the transition audit row", async () => {
+    const owner = await makeUser();
+    await q(`update "user" set identity_verified = true where id = $1`, [owner.id]);
+    const art = await makeArtwork(owner.id);
+    await bindAndAnchor(art, owner.id);
 
     actAs(owner);
     const id = data(await createExhibition({ title: `betest ${tid("show")}`, ...complete }));
