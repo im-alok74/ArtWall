@@ -68,7 +68,10 @@ export async function removeUnavailableFromCart(raw: unknown): Promise<Result<{ 
       `delete from cart_items c where c.user_id = $1 and not exists (
          select 1 from artworks a left join artist_profiles p on p."userId" = a."userId"
          where a.id = c.artwork_id and a.status = 'available' and a."isPublic" and coalesce(p.published, false)
-           and a.price_paise > 0 and a."userId" <> $1)`,
+           and a.price_paise > 0 and a."userId" <> $1)
+         and not exists (
+         select 1 from order_items i join orders o on o.id = i.order_id
+         where i.artwork_id = c.artwork_id and o.buyer_id = $1 and o.status = 'pending_payment')`,
       [buyer.id]
     );
     return { removed: rowCount ?? 0 };

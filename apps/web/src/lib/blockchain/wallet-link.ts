@@ -2,6 +2,8 @@ import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { verifyMessage, type Address } from "viem";
 
+import { serverSecret } from "@/lib/server-secret";
+
 /**
  * BC-2.11: SIWE-style wallet linking. Before a wallet address is stored
  * against a user (artist_profiles.wallet_address — the address the mint
@@ -12,8 +14,8 @@ import { verifyMessage, type Address } from "viem";
  * NFT mints/royalties to themselves.
  *
  * The nonce is a stateless HMAC token (userId + walletAddress + expiry,
- * signed with BETTER_AUTH_SECRET — the same server secret rate-limit.ts
- * already uses for its own HMAC keys) rather than a DB-stored one: it needs
+ * signed with the root SERVER_SECRET, purpose-separated the same way the QR
+ * tokens are) rather than a DB-stored one: it needs
  * no schema migration, cannot be forged without the server secret, and
  * expires on its own. A nonce is scoped to one (userId, walletAddress) pair
  * so it cannot be replayed to link a different wallet than the one the
@@ -22,12 +24,13 @@ import { verifyMessage, type Address } from "viem";
 
 const NONCE_TTL_MS = 10 * 60 * 1000; // 10 minutes to connect a wallet and sign
 
-function secret(): string {
-  return process.env.SERVER_SECRET ?? process.env.BETTER_AUTH_SECRET ?? "artwall-wallet-link";
-}
-
+// Fail closed, via the same helper the QR tokens use. The old inline
+// resolution ended in a string literal, so with neither env var set the
+// "cannot be forged without the server secret" claim above was false: the key
+// was a constant published in this repo, and anyone could issue a valid
+// challenge and link a wallet to someone else's account.
 function sign(payload: string): string {
-  return createHmac("sha256", secret()).update(payload).digest("hex");
+  return createHmac("sha256", serverSecret("the wallet-link nonce")).update(payload).digest("hex");
 }
 
 export interface WalletLinkChallenge {

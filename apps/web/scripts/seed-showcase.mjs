@@ -56,7 +56,7 @@ import { fileURLToPath } from "node:url";
 
 import pg from "pg";
 
-import { assertSafeSeedTarget } from "./seed-guard.mjs";
+import { assertPurgeAllowed, assertSafeSeedTarget } from "./seed-guard.mjs";
 import { VIRTUAL_WALL_PURGE_SQL } from "./seed-virtual-wall.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -594,8 +594,12 @@ async function main() {
   const target = assertSafeSeedTarget(DATABASE_URL);
   console.log(`Target database host: ${target}`);
 
-  if (PURGE) await purge();
-  else await seed();
+  if (PURGE) {
+    assertPurgeAllowed(target);
+    await purge();
+  } else {
+    await seed();
+  }
 
   await pool.end();
 }

@@ -3,7 +3,14 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
-import { cancelCheckout, getCheckoutStatus, placeCheckout, verifyCheckoutPayment } from "@/features/orders/actions/checkout";
+import {
+  cancelCheckout,
+  getCheckoutStatus,
+  placeCheckout,
+  resumeCheckout,
+  verifyCheckoutPayment,
+  type CheckoutStart,
+} from "@/features/orders/actions/checkout";
 
 type RazorpayResponse = { razorpay_payment_id: string; razorpay_order_id: string; razorpay_signature: string };
 type RazorpayCtor = new (options: Record<string, unknown>) => {
@@ -23,91 +30,142 @@ function loadCheckout(): Promise<void> {
   });
 }
 
-type Phase = { kind: "idle" } | { kind: "busy"; message: string } | { kind: "retry"; message: string } | { kind: "confirming"; message: string };
+type Phase =
+  | { kind: "idle" }
+  | { kind: "busy"; message: string }
+  | { kind: "retry"; message: string }
+  | { kind: "confirming"; message: string }
+  /** The order itself is over (expired, cancelled): paying again here is impossible. */
+  | { kind: "closed"; message: string };
 
 const FIELD = "studio-input w-full";
 
-/**
- * Address + pay. The server creates the order and prices it from the database;
- * this form sends only the address and a per-page idempotency key. The order
- * only reads "paid" after the server says so (verify, or the webhook).
- */
-export function CheckoutForm({ prefillName, prefillEmail }: { prefillName: string; prefillEmail: string }) {
+/** The Razorpay window for an order the server has already created, and the wait for "paid". */
+function useRazorpayPayment() {
   const router = useRouter();
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
-  const idempotencyKey = useRef(crypto.randomUUID());
-  const [openOrderId, setOpenOrderId] = useState<string | null>(null);
-  const inFlight = useRef(false);
+  const inFlightRef = useRef(false);
 
   async function waitForPaid(orderId: string, orderNumber: string) {
     setPhase({ kind: "confirming", message: "Payment received. Confirming your order. Don't pay again; this updates by itself." });
     for (let i = 0; i < 40; i++) {
       const s = await getCheckoutStatus({ orderId }).catch(() => null);
       if (s?.ok && s.data.status === "paid") return router.push(`/orders/${orderNumber}`);
-      if (s?.ok && s.data.status !== "pending_payment") break;
+      if (s?.ok && s.data.status !== "pending_payment") {
+        setPhase({ kind: "closed", message: `This order is ${s.data.status} and was not confirmed. If money left your account it is refunded automatically.` });
+        return;
+      }
       await new Promise((r) => setTimeout(r, 3000));
     }
     setPhase({ kind: "confirming", message: "Your payment is still being confirmed. You don't need to pay again. Check your orders page in a few minutes; if it isn't confirmed it is refunded automatically." });
   }
 
+  async function collect(o: CheckoutStart, prefill: { name: string; email: string; contact: string }) {
+    if (o.status === "paid") return router.push(`/orders/${o.orderNumber}`);
+    if (!o.keyId || !o.providerOrderId) throw new Error("Payments are misconfigured.");
+
+    await loadCheckout();
+    setPhase({ kind: "busy", message: "Complete the payment in the Razorpay window…" });
+    let handled = false;
+    const Rz = razorpay()!;
+    const rzp = new Rz({
+      key: o.keyId,
+      order_id: o.providerOrderId,
+      amount: o.amountPaise,
+      currency: o.currency,
+      name: "ArtWall",
+      description: `Order ${o.orderNumber}`,
+      prefill,
+      handler: async (response: RazorpayResponse) => {
+        handled = true;
+        setPhase({ kind: "busy", message: "Confirming your payment…" });
+        const v = await verifyCheckoutPayment(response).catch(() => null);
+        if (v?.ok && v.data.status === "paid") return router.push(`/orders/${o.orderNumber}`);
+        await waitForPaid(o.orderId, o.orderNumber);
+      },
+      modal: {
+        ondismiss: () => {
+          if (handled) return;
+          inFlightRef.current = false;
+          setPhase({ kind: "retry", message: "Payment cancelled. Your works are held for a short while; you can try again." });
+        },
+      },
+    });
+    rzp.on("payment.failed", (r) =>
+      setPhase({ kind: "busy", message: `Payment failed${r.error?.description ? `: ${r.error.description}` : ""}. Try another method in the Razorpay window, or close it.` })
+    );
+    rzp.open();
+  }
+
+  /** Cancel the unpaid order; stays put and says why if the server refuses. */
+  async function cancel(orderId: string, then: () => void) {
+    const r = await cancelCheckout({ orderId }).catch(() => null);
+    if (r?.ok) return then();
+    setPhase({ kind: "retry", message: r ? r.error : "We couldn't cancel that just now. Please try again." });
+  }
+
+  const locked = phase.kind === "busy" || phase.kind === "confirming" || phase.kind === "closed";
+  return { phase, setPhase, inFlightRef, collect, cancel, locked };
+}
+
+function PhaseMessage({ phase }: { phase: Phase }) {
+  const bad = phase.kind === "retry" || phase.kind === "closed";
+  return (
+    <p
+      role={bad ? "alert" : "status"}
+      aria-live={bad ? "assertive" : "polite"}
+      className={`mt-3 text-sm ${phase.kind === "idle" ? "sr-only" : ""} ${bad ? "text-destructive" : "text-ink-muted"}`}
+    >
+      {phase.kind === "idle" ? "" : phase.message}
+    </p>
+  );
+}
+
+/**
+ * Address + pay. The server creates the order and prices it from the database;
+ * this form sends only the address and a per-page idempotency key. The order
+ * only reads "paid" after the server says so (verify, or the webhook).
+ */
+export function CheckoutForm({
+  prefillName,
+  prefillEmail,
+  onlyArtworkId = null,
+}: {
+  prefillName: string;
+  prefillEmail: string;
+  onlyArtworkId?: string | null;
+}) {
+  const router = useRouter();
+  const { phase, setPhase, inFlightRef, collect, cancel, locked } = useRazorpayPayment();
+  const idempotencyKey = useRef(crypto.randomUUID());
+  const [openOrderId, setOpenOrderId] = useState<string | null>(null);
+
   async function pay(form: HTMLFormElement) {
-    if (inFlight.current) return;
-    inFlight.current = true;
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     const f = new FormData(form);
     const address = Object.fromEntries(["name", "phone", "line1", "line2", "city", "state", "pincode"].map((k) => [k, String(f.get(k) ?? "")]));
     setPhase({ kind: "busy", message: "Creating your order…" });
+    let created = false;
     try {
-      const started = await placeCheckout({ address, idempotencyKey: idempotencyKey.current });
+      const started = await placeCheckout({ address, idempotencyKey: idempotencyKey.current, onlyArtworkId });
       if (!started.ok) {
         setPhase({ kind: "retry", message: started.error });
         idempotencyKey.current = crypto.randomUUID(); // a failed attempt must not pin the next one to it
-        inFlight.current = false;
+        inFlightRef.current = false;
         return;
       }
-      const o = started.data;
-      setOpenOrderId(o.orderId);
-      if (o.status === "paid") return router.push(`/orders/${o.orderNumber}`);
-      if (!o.keyId || !o.providerOrderId) throw new Error("Payments are misconfigured.");
-
-      await loadCheckout();
-      setPhase({ kind: "busy", message: "Complete the payment in the Razorpay window…" });
-      let handled = false;
-      const Rz = razorpay()!;
-      const rzp = new Rz({
-        key: o.keyId,
-        order_id: o.providerOrderId,
-        amount: o.amountPaise,
-        currency: o.currency,
-        name: "ArtWall",
-        description: `Order ${o.orderNumber}`,
-        prefill: { name: prefillName, email: prefillEmail, contact: address.phone },
-        handler: async (response: RazorpayResponse) => {
-          handled = true;
-          setPhase({ kind: "busy", message: "Confirming your payment…" });
-          const v = await verifyCheckoutPayment(response).catch(() => null);
-          if (v?.ok && v.data.status === "paid") return router.push(`/orders/${o.orderNumber}`);
-          await waitForPaid(o.orderId, o.orderNumber);
-        },
-        modal: {
-          ondismiss: () => {
-            if (handled) return;
-            inFlight.current = false;
-            setPhase({ kind: "retry", message: "Payment cancelled. Your works are held for a short while; you can try again." });
-          },
-        },
-      });
-      rzp.on("payment.failed", (r) =>
-        setPhase({ kind: "busy", message: `Payment failed${r.error?.description ? `: ${r.error.description}` : ""}. Try another method in the Razorpay window, or close it.` })
-      );
-      rzp.open();
+      created = true;
+      setOpenOrderId(started.data.orderId);
+      await collect(started.data, { name: prefillName, email: prefillEmail, contact: address.phone });
     } catch (error) {
-      inFlight.current = false;
-      idempotencyKey.current = crypto.randomUUID();
+      inFlightRef.current = false;
+      // Once the order exists it holds the works, so a retry must reuse it: a
+      // new key would collide with our own hold.
+      if (!created) idempotencyKey.current = crypto.randomUUID();
       setPhase({ kind: "retry", message: error instanceof Error ? error.message : "Could not start payment." });
     }
   }
-
-  const locked = phase.kind === "busy" || phase.kind === "confirming";
 
   return (
     <form
@@ -154,22 +212,71 @@ export function CheckoutForm({ prefillName, prefillEmail }: { prefillName: strin
           <button
             type="button"
             className="text-ink-muted ml-4 text-sm underline"
-            onClick={async () => {
-              await cancelCheckout({ orderId: openOrderId });
-              router.push("/cart");
-            }}
+            onClick={() => cancel(openOrderId, () => router.push("/cart"))}
           >
             Cancel this checkout
           </button>
         )}
-        <p
-          role={phase.kind === "retry" ? "alert" : "status"}
-          aria-live={phase.kind === "retry" ? "assertive" : "polite"}
-          className={`mt-3 text-sm ${phase.kind === "idle" ? "sr-only" : ""} ${phase.kind === "retry" ? "text-destructive" : "text-ink-muted"}`}
-        >
-          {phase.kind === "idle" ? "" : phase.message}
-        </p>
+        <PhaseMessage phase={phase} />
       </div>
     </form>
+  );
+}
+
+/** Resume or cancel an unpaid order from its own page. */
+export function PendingOrderActions({
+  orderId,
+  payable,
+  prefillName,
+  prefillEmail,
+}: {
+  orderId: string;
+  payable: boolean;
+  prefillName: string;
+  prefillEmail: string;
+}) {
+  const router = useRouter();
+  const { phase, setPhase, inFlightRef, collect, cancel, locked } = useRazorpayPayment();
+
+  async function resume() {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    setPhase({ kind: "busy", message: "Reopening payment…" });
+    try {
+      const r = await resumeCheckout({ orderId });
+      if (!r.ok) throw new Error(r.error);
+      await collect(r.data, { name: prefillName, email: prefillEmail, contact: r.data.phone });
+    } catch (error) {
+      inFlightRef.current = false;
+      setPhase({ kind: "retry", message: error instanceof Error ? error.message : "Could not start payment." });
+    }
+  }
+
+  return (
+    <div className="mt-6" data-testid="pending-order">
+      <p className="text-sm">
+        {payable
+          ? "This order is not paid yet. The works are held for you for a short while."
+          : "The payment window for this order has closed. Cancel it to put the works back on sale."}
+      </p>
+      <div className="mt-3 flex flex-wrap items-center gap-4">
+        {payable && (
+          <button type="button" disabled={locked} className="studio-button" onClick={resume}>
+            Resume payment
+          </button>
+        )}
+        <button
+          type="button"
+          disabled={locked}
+          className="text-ink-muted text-sm underline"
+          onClick={() => {
+            if (window.confirm("Cancel this unpaid order?")) void cancel(orderId, () => router.refresh());
+          }}
+        >
+          Cancel order
+        </button>
+      </div>
+      <PhaseMessage phase={phase} />
+    </div>
   );
 }

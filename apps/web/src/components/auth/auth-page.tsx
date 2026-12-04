@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { AuthForm } from "@/components/auth/auth-form";
 import { SIGNUP_NOTICE } from "@/features/physical-wall/consent";
+import { safeLocalPath } from "@/lib/sign-in-redirect";
 
 type AuthMode = "sign-in" | "sign-up";
 
@@ -26,24 +27,27 @@ const copy = {
   },
 } as const;
 
-function safeCallback(callbackUrl?: string) {
-  return callbackUrl?.startsWith("/") && !callbackUrl.startsWith("//")
-    ? callbackUrl
-    : undefined;
-}
+/** What /api/auth/callback sends back in `?error=`. Unknown codes show nothing. */
+const LINK_ERRORS: Record<string, string> = {
+  auth_failed:
+    "That link didn't work. It may have expired, been used already, or been opened in a different browser. Sign in, or ask for a new one.",
+  missing_code: "That sign-in link was incomplete. Sign in, or ask for a new one.",
+};
 
 export function AuthPage({
   mode,
   callbackUrl,
   googleEnabled,
+  errorCode,
 }: {
   mode: AuthMode;
   callbackUrl?: string;
   googleEnabled: boolean;
+  errorCode?: string;
 }) {
   const content = copy[mode];
   const alternatePath = mode === "sign-in" ? "/sign-up" : "/sign-in";
-  const returnTo = safeCallback(callbackUrl);
+  const returnTo = safeLocalPath(callbackUrl);
   const alternateHref = returnTo
     ? `${alternatePath}?callbackUrl=${encodeURIComponent(returnTo)}`
     : alternatePath;
@@ -120,6 +124,11 @@ export function AuthPage({
           <p className="text-muted-foreground text-eyebrow mb-3">
             {content.formLabel}
           </p>
+          {errorCode && Object.hasOwn(LINK_ERRORS, errorCode) && (
+            <p role="alert" className="text-destructive mb-4 text-sm leading-6">
+              {LINK_ERRORS[errorCode]}
+            </p>
+          )}
           <AuthForm
             mode={mode}
             callbackUrl={returnTo}

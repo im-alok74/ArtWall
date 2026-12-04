@@ -7,22 +7,10 @@ import { useState } from "react";
 
 import { POST_AUTH_DESTINATION } from "@/config/site";
 import { authClient } from "@/lib/auth-client";
+import { safeLocalPath } from "@/lib/sign-in-redirect";
 
 type AuthMode = "sign-in" | "sign-up";
 type PendingMethod = "email" | "google" | null;
-
-/**
- * Where to land after authenticating.
- *
- * Only same-site paths are honoured: a callback beginning "//" is a
- * protocol-relative URL to another host, which is the classic open-redirect
- * shape, so it is rejected in favour of the default.
- */
-function destinationFor(callbackUrl?: string) {
-  return callbackUrl?.startsWith("/") && !callbackUrl.startsWith("//")
-    ? callbackUrl
-    : POST_AUTH_DESTINATION;
-}
 
 /**
  * Turn an auth failure into something a person can act on.
@@ -41,6 +29,16 @@ function humanError(
 ): { text: string; offerSignIn?: boolean; offerSignUp?: boolean } {
   const normalised = (code ?? message ?? "").toUpperCase();
 
+  if (normalised.includes("EMAIL_NOT_CONFIRMED")) {
+    return {
+      text: "Confirm your email first: open the link we sent you, then sign in.",
+    };
+  }
+  if (normalised.includes("WEAK_PASSWORD")) {
+    return {
+      text: "That password is too easy to guess. Use a longer one that mixes words, numbers and symbols.",
+    };
+  }
   if (normalised.includes("USER_ALREADY_EXISTS") || normalised.includes("EXISTS")) {
     return {
       text: "There's already an account with that email.",
@@ -174,8 +172,10 @@ export function AuthForm({
   // settles, which wiped the email after every failed sign-in.
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
+  const [confirmSent, setConfirmSent] = useState(false);
 
-  const destination = destinationFor(callbackUrl);
+  // Only same-site paths are honoured (open redirect).
+  const destination = safeLocalPath(callbackUrl) ?? POST_AUTH_DESTINATION;
   const isPending = pendingMethod !== null;
   const isSignUp = mode === "sign-up";
   const advice = passwordAdvice(password);
@@ -195,7 +195,7 @@ export function AuthForm({
       const name = String(formData.get("name") ?? "");
 
       const result = isSignUp
-        ? await authClient.signUp.email({ email, password: pwd, name })
+        ? await authClient.signUp.email({ email, password: pwd, name, next: destination })
         : await authClient.signIn.email({ email, password: pwd });
 
       if (result.error) {
@@ -206,6 +206,13 @@ export function AuthForm({
             mode
           )
         );
+        return;
+      }
+
+      // No session yet: redirecting would land on a signed-out page that
+      // looks like the sign-up silently failed.
+      if ("needsConfirmation" in result && result.needsConfirmation) {
+        setConfirmSent(true);
         return;
       }
 
@@ -242,6 +249,18 @@ export function AuthForm({
     } finally {
       setPendingMethod(null);
     }
+  }
+
+  if (confirmSent) {
+    return (
+      <div role="status" className="border-border flex w-full flex-col gap-3 border bg-white p-5 sm:p-6">
+        <p className="text-foreground text-sm font-medium">Check your email.</p>
+        <p className="text-muted-foreground text-sm leading-6">
+          We sent a confirmation link to {email}. Open it in this browser to finish
+          creating your account.
+        </p>
+      </div>
+    );
   }
 
   return (
@@ -342,6 +361,15 @@ export function AuthForm({
           </button>
         </span>
       </label>
+
+      {!isSignUp && (
+        <Link
+          href="/forgot-password"
+          className="text-muted-foreground hover:text-foreground -mt-2 self-end text-xs underline underline-offset-4"
+        >
+          Forgot password?
+        </Link>
+      )}
 
       {isSignUp && (
         <div id="password-advice" aria-live="polite" className="-mt-2">

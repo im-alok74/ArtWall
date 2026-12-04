@@ -10,9 +10,12 @@ import { formatINR } from "@/features/physical-wall/money";
 export const metadata: Metadata = { title: "Checkout", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
 
-export default async function CheckoutPage() {
-  const buyer = await requireBuyerPage("/checkout");
-  const cart = await loadCart(buyer.id);
+export default async function CheckoutPage({ searchParams }: { searchParams: Promise<{ only?: string | string[] }> }) {
+  const { only: raw } = await searchParams;
+  // "Buy now" checks out one line; the rest of the cart stays put.
+  const only = typeof raw === "string" && raw ? raw : null;
+  const buyer = await requireBuyerPage(only ? `/checkout?only=${encodeURIComponent(only)}` : "/checkout");
+  const cart = await loadCart(buyer.id, only);
   if (cart.lines.length === 0 || cart.hasIssues || cart.overLimit) redirect("/cart");
 
   return (
@@ -43,11 +46,11 @@ export default async function CheckoutPage() {
         <p className="text-ink-muted mt-2 text-xs">
           Your payment is held in escrow and released to each artist only after you confirm delivery (or after the dispute window).{" "}
           <Link href="/cart" className="underline">
-            Edit cart
+            {only ? "View your whole cart" : "Edit cart"}
           </Link>
         </p>
       </section>
-      <CheckoutForm prefillName={buyer.name} prefillEmail={buyer.email} />
+      <CheckoutForm prefillName={buyer.name} prefillEmail={buyer.email} onlyArtworkId={only} />
     </main>
   );
 }

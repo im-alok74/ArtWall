@@ -35,66 +35,67 @@ const TABS = [
 export function DiscoverFeed({
   initial,
   initialCursor,
+  initialFailed = false,
 }: {
   initial: MarketplaceItem[];
   initialCursor: string | null;
+  initialFailed?: boolean;
 }) {
   const [category, setCategory] = useState("");
   const [items, setItems] = useState(initial);
   const [cursor, setCursor] = useState(initialCursor);
-  const [error, setError] = useState(false);
+  const [failed, setFailed] = useState(initialFailed);
   const [pending, start] = useTransition();
   const sentinel = useRef<HTMLDivElement>(null);
+  /** Id of the newest request: an older response arriving late is dropped. */
+  const latest = useRef(0);
 
-  /** Page forward, or restart the list when `reset` names a new category. */
-  const load = useCallback(
-    (reset?: string) => {
-      const forCategory = reset ?? category;
-      if (reset == null && cursor == null) return;
-      start(async () => {
-        setError(false);
-        const page = await discoverArtworks({
-          category: forCategory || undefined,
-          sort: "recent",
-          limit: 24,
-          cursor: reset == null ? cursor : undefined,
-        });
-        // discoverArtworks swallows its own failures into an empty page
-        // (readSafely). An empty first page for a category is a real "nothing
-        // here"; an empty follow-up page just means the end of the list.
-        if (reset != null) {
-          setItems(page.items);
-          setError(page.items.length === 0 && forCategory === "" && initial.length > 0);
-        } else {
-          setItems((current) => [...current, ...page.items]);
-        }
-        setCursor(page.nextCursor);
-      });
-    },
-    [category, cursor, initial.length]
-  );
+  /** Page forward from `from`, or restart the list when `from` is null. */
+  const load = useCallback((forCategory: string, from: string | null) => {
+    const request = ++latest.current;
+    start(async () => {
+      setFailed(false);
+      const page = await discoverArtworks({
+        category: forCategory || undefined,
+        sort: "recent",
+        limit: 24,
+        cursor: from,
+      }).catch(() => null);
+      if (request !== latest.current) return;
+      if (!page || page.failed) {
+        // Keep the cursor: a failed page is not the end of the list.
+        setFailed(true);
+        return;
+      }
+      setItems((current) => (from ? [...current, ...page.items] : page.items));
+      setCursor(page.nextCursor);
+    });
+  }, []);
 
   function pickCategory(key: string) {
     if (key === category) return;
     setCategory(key);
     setCursor(null);
-    load(key);
+    // The old tab's works must not sit under the new tab's name.
+    setItems([]);
+    load(key, null);
   }
 
   // Auto-advance when the end of the list comes into view. Purely an
   // accelerator for the button below it, which stays in the document.
   useEffect(() => {
     const node = sentinel.current;
-    if (!node || cursor == null || pending) return;
+    // After a failure only the button retries, or the observer would loop.
+    if (!node || cursor == null || pending || failed) return;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((e) => e.isIntersecting)) load();
+        if (entries.some((e) => e.isIntersecting)) load(category, cursor);
       },
       { rootMargin: "400px" }
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [cursor, pending, load]);
+  }, [category, cursor, pending, failed, load]);
 
   return (
     <section id="discover" className="max-w-page mx-auto px-5 pb-24 sm:px-8 lg:px-16">
@@ -138,7 +139,7 @@ export function DiscoverFeed({
 
       {items.length === 0 && !pending ? (
         <p className="text-muted-foreground mt-12 text-center text-sm">
-          {error
+          {failed
             ? "The catalogue could not be loaded just now."
             : "No works in this category yet."}{" "}
           <Link href="/discover" className="underline">
@@ -155,15 +156,20 @@ export function DiscoverFeed({
 
       <div ref={sentinel} aria-hidden className="h-px" />
 
-      <div className="mt-12 flex justify-center">
-        {cursor != null ? (
+      <div className="mt-12 flex flex-col items-center gap-3">
+        {failed && items.length > 0 && (
+          <p role="alert" className="text-muted-foreground text-sm">
+            More works could not be loaded just now.
+          </p>
+        )}
+        {cursor != null || failed || pending ? (
           <button
             type="button"
-            onClick={() => load()}
+            onClick={() => load(category, cursor)}
             disabled={pending}
             className="border-border hover:border-foreground rounded-md border px-6 py-2.5 text-sm transition-colors disabled:opacity-60"
           >
-            {pending ? "Loading…" : "Load more"}
+            {pending ? "Loading…" : failed ? "Try again" : "Load more"}
           </button>
         ) : (
           items.length > 0 && (

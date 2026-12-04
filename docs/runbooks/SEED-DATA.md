@@ -164,8 +164,13 @@ it.
 ## 4. Purge
 
 ```bash
-node apps/web/scripts/seed-demo.mjs --purge
+SEED_ALLOW_PURGE='<the target hostname>' node apps/web/scripts/seed-demo.mjs --purge
 ```
+
+`SEED_ALLOW_PURGE` must hold the exact hostname being purged, or the run
+refuses. The host denylist in `seed-guard.mjs` fails open - it is empty in
+practice - so naming the target is what actually stops a purge landing on the
+wrong database. The refusal message prints the hostname to name.
 
 One command, one transaction, child-before-parent. It only ever touches rows
 whose id starts with `seed_`, and it reports a count per table.

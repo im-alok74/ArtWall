@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
+import { signInRedirectPath } from "@/lib/sign-in-redirect";
 import { addCollectionToCart, addToCart, removeFromCart, removeUnavailableFromCart } from "@/features/orders/actions/cart";
 
 /** Shared: run a cart action, show its message, refresh the page. */
@@ -26,6 +27,7 @@ function useCartAction() {
 }
 
 function Message({ message }: { message: { text: string; error: boolean } | null }) {
+  const pathname = usePathname();
   if (!message) return null;
   return (
     <p role={message.error ? "alert" : "status"} className={`mt-2 text-sm ${message.error ? "text-destructive" : "text-ink-muted"}`}>
@@ -33,7 +35,7 @@ function Message({ message }: { message: { text: string; error: boolean } | null
       {message.error && message.text.startsWith("Sign in") && (
         <>
           {" "}
-          <Link href="/sign-in" className="underline">
+          <Link href={signInRedirectPath(pathname)} className="underline">
             Sign in
           </Link>
         </>
@@ -42,7 +44,7 @@ function Message({ message }: { message: { text: string; error: boolean } | null
   );
 }
 
-/** "Add to cart" and "Buy now" (buy-now is just a one-item cart, straight to checkout). */
+/** "Add to cart" and "Buy now" (buy-now checks out this one line only). */
 export function AddToCartButtons({ artworkId }: { artworkId: string }) {
   const router = useRouter();
   const { pending, message, run } = useCartAction();
@@ -53,7 +55,7 @@ export function AddToCartButtons({ artworkId }: { artworkId: string }) {
           type="button"
           disabled={pending}
           className="studio-button"
-          onClick={() => run(() => addToCart({ artworkId }), () => router.push("/checkout"))}
+          onClick={() => run(() => addToCart({ artworkId }), () => router.push(`/checkout?only=${encodeURIComponent(artworkId)}`))}
         >
           Buy now
         </button>

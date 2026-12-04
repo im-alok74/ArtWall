@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { POST_AUTH_DESTINATION } from "@/config/site";
+import { safeLocalPath } from "@/lib/sign-in-redirect";
 import { createClient } from "@/lib/supabase/server";
 
 /**
@@ -14,7 +15,8 @@ import { createClient } from "@/lib/supabase/server";
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const code = url.searchParams.get("code");
-  const next = safeNext(url.searchParams.get("next"));
+  // `next` arrives in a URL the user can edit: only same-site paths are honoured.
+  const next = safeLocalPath(url.searchParams.get("next")) ?? POST_AUTH_DESTINATION;
 
   if (!code) {
     return NextResponse.redirect(new URL("/sign-in?error=missing_code", url.origin));
@@ -32,19 +34,4 @@ export async function GET(request: Request) {
   }
 
   return NextResponse.redirect(new URL(next, url.origin));
-}
-
-/**
- * Only same-site paths are honoured.
- *
- * `next` arrives in a URL the user can edit, so it is untrusted here even
- * though auth-form.tsx already filtered it. A value beginning "//" is a
- * protocol-relative URL to another host — the classic open-redirect shape —
- * and a value with a scheme is an absolute URL; both fall back to the default.
- */
-function safeNext(value: string | null): string {
-  if (!value) return POST_AUTH_DESTINATION;
-  if (!value.startsWith("/")) return POST_AUTH_DESTINATION;
-  if (value.startsWith("//")) return POST_AUTH_DESTINATION;
-  return value;
 }

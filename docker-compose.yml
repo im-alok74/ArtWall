@@ -1,0 +1,63 @@
+# Local dev: web (Next.js) + a throwaway Postgres 17. No real credentials — the
+# values below are placeholders. Supabase Auth is NOT included, so sign-in will
+# not work; public pages, the database and migrations do.
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 3s
+      retries: 20
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    environment:
+      CI: "true"
+      npm_config_store_dir: /app/node_modules/.pnpm-store # same volume as node_modules -> hardlinks
+      WATCHPACK_POLLING: "true" # file events don't cross the Windows bind mount
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/postgres
+      DATABASE_URL_UNPOOLED: postgresql://postgres:postgres@db:5432/postgres
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+      NEXT_PUBLIC_SUPABASE_URL: http://localhost:54321
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: local-dev-placeholder
+      SERVER_SECRET: local-dev-only-placeholder-secret-0123456789
+      PHYSICAL_WALL_ENABLED: "true"
+      MARKETPLACE_CHECKOUT_ENABLED: "true"
+    command: >
+      sh -c "pnpm install --frozen-lockfile --ignore-scripts --filter '@artwall/web...' &&
+             node packages/db/scripts/migrate.mjs &&
+             pnpm --filter @artwall/web exec next dev --hostname 0.0.0.0"
+    volumes:
+      - .:/app
+      - node_modules:/app/node_modules
+      - web_node_modules:/app/apps/web/node_modules
+      - db_node_modules:/app/packages/db/node_modules
+      - cache_node_modules:/app/packages/cache/node_modules
+      - ratelimit_node_modules:/app/packages/ratelimit/node_modules
+      - security_node_modules:/app/packages/security/node_modules
+      - shared_node_modules:/app/packages/shared/node_modules
+      - web_next:/app/apps/web/.next
+
+volumes:
+  pgdata:
+  node_modules:
+  web_node_modules:
+  db_node_modules:
+  cache_node_modules:
+  ratelimit_node_modules:
+  security_node_modules:
+  shared_node_modules:
+  web_next:

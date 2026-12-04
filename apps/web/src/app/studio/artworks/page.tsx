@@ -1,7 +1,9 @@
 import { CloudinaryImage as Image } from "@/components/media/cloudinary-image";
 import { Plus } from "lucide-react";
+import Link from "next/link";
 
 import { getArtworks } from "@/app/actions/artworks";
+import { DeleteArtworkButton } from "@/components/dashboard/delete-artwork-button";
 import {
   StudioButton,
   StudioEmptyState,
@@ -79,6 +81,12 @@ export default async function ArtworksPage() {
                       {item.description}
                     </p>
                   )}
+                  <div className="flex flex-wrap items-center gap-4">
+                    <Link href={`/studio/artworks/${item.id}/edit`} className="text-studio-ink text-sm underline">
+                      Edit
+                    </Link>
+                    <DeleteArtworkButton id={item.id} title={item.title} />
+                  </div>
                 </div>
               </article>
             ))}

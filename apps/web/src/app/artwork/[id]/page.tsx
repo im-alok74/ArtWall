@@ -24,6 +24,7 @@ import { ReviewSection } from "@/features/reviews/review-section";
 import { getArtworkSocial, listComments } from "@/features/social/actions";
 import { CommentThread } from "@/features/social/comment-thread";
 import { SocialBar } from "@/features/social/social-bar";
+import { findOwnHold } from "@/features/orders/cart";
 import { AddToCartButtons } from "@/features/orders/components/cart-buttons";
 import { formatINR } from "@/features/physical-wall/money";
 import { loadTrustDimensionLevels } from "@/features/policy/trust";
@@ -137,6 +138,10 @@ export default async function ArtworkDetailPage({
   // The demand-trigger phase is paused, so no work is demand-triggered: the
   // threshold argument is left at its `false` default.
   const buy = purchasability(artwork, viewerId, features.marketplaceCheckout);
+  const ownHold =
+    !buy.buyable && buy.reason === "reserved" && viewerId
+      ? await findOwnHold(viewerId, artwork.id).catch(() => null)
+      : null;
   // Structured data must describe the work, not the viewer: the owner looking
   // at their own listing must not strip the Offer out of the page's JSON-LD.
   const publiclyForSale = purchasability(artwork, null, features.marketplaceCheckout)
@@ -202,6 +207,13 @@ export default async function ArtworkDetailPage({
               Inquire is the only call to action. */}
           {buy.buyable ? (
             <AddToCartButtons artworkId={artwork.id} />
+          ) : ownHold ? (
+            <p className="text-ink-muted mt-4 text-sm">
+              Held by your unfinished checkout.{" "}
+              <Link href={`/orders/${ownHold}`} className="underline">
+                Finish or cancel it
+              </Link>
+            </p>
           ) : (
             <p className="text-ink-muted mt-4 text-sm">{buy.message}</p>
           )}
@@ -233,6 +245,7 @@ export default async function ArtworkDetailPage({
               demand={demand}
               signedIn={viewerId !== null}
               isOwner={viewerId === artwork.ownerId}
+              forSale={purchasability(artwork, null, true).buyable}
             />
           )}
 

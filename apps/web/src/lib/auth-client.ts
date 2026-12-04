@@ -26,8 +26,18 @@ import { createClient } from "@/lib/supabase/client";
  */
 export const authClient = {
   signUp: {
-    email({ email, password, name }: { email: string; password: string; name: string }) {
-      return signUpWithPassword(email, password, name);
+    email({
+      email,
+      password,
+      name,
+      next,
+    }: {
+      email: string;
+      password: string;
+      name: string;
+      next?: string;
+    }) {
+      return signUpWithPassword(email, password, name, next);
     },
   },
 

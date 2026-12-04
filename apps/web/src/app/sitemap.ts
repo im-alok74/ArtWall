@@ -26,7 +26,13 @@ const PER_SITEMAP = 50_000;
 
 const publicArtwork = and(eq(artworks.isPublic, true), eq(artistProfiles.published, true));
 
+// Vercel Preview has no database on purpose (production secrets stay out of PR
+// builds), so with none configured the sitemap lists the static pages only. A
+// configured database that fails still fails the build.
+const noDatabase = () => !process.env.DATABASE_URL;
+
 export async function generateSitemaps() {
+  if (noDatabase()) return [{ id: 0 }];
   const [{ n }] = await db
     .select({ n: count() })
     .from(artworks)
@@ -66,6 +72,8 @@ export default async function sitemap(props?: {
     changeFrequency: "weekly" as const,
     priority: route === "/" ? 1 : 0.8,
   }));
+
+  if (noDatabase()) return staticEntries;
 
   // A swallowed DB error here used to ship a sitemap with every artist and
   // artwork silently missing. Log it and fail the request/build instead.

@@ -70,7 +70,7 @@ async function createAuthUser({ email, password, name }) {
   return found.id;
 }
 
-import { resolveSeedTarget } from "./seed-guard.mjs";
+import { assertPurgeAllowed, resolveSeedTarget } from "./seed-guard.mjs";
 
 const PURGE = process.argv.includes("--purge");
 const { url, host } = resolveSeedTarget();
@@ -748,11 +748,15 @@ async function seedArtworks(users) {
         ${art.lifecycleStatus}, ${art.commerceStatus},
         ${art.exhibitionStatus ?? "not_exhibited"},
         ${art.commerceStatus === "sold" ? "at_venue" : "with_artist"},
-        ${SAMPLE_IMAGE}, true, ${art.category}, ${art.pricePaise},
+        ${SAMPLE_IMAGE}, ${art.lifecycleStatus === "published"}, ${art.category}, ${art.pricePaise},
         ${["seed", `path-${art.path}`]}, now(), now()
       )
       on conflict (id) do update set
         title = excluded.title, price_paise = excluded.price_paise,
+        -- The app keeps "isPublic" and lifecycle_status in step (createArtwork /
+        -- setArtworkPublic), and the public marketplace reads "isPublic". A draft
+        -- seeded as public showed up on the home page with a Buy button.
+        "isPublic" = excluded."isPublic",
         lifecycle_status = excluded.lifecycle_status,
         commerce_status = excluded.commerce_status,
         exhibition_status = excluded.exhibition_status,
@@ -1391,6 +1395,7 @@ ${ARTWORKS.filter((a) => a.path > 0)
 
 try {
   if (PURGE) {
+    assertPurgeAllowed(host);
     console.log("\nPurging seeded rows...\n");
     await purge();
   } else {

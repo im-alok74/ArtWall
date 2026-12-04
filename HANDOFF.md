@@ -122,9 +122,12 @@
 >
 > 1. **No FK from `public."user"` to `auth.users`** — deleting an auth user
 >    orphans the profile row. App-level erasure handles it. `shortcut:` in `0074`.
-> 2. **Seed guard protects nothing** — it blocks only the dead Neon host, so
->    `seed-demo.mjs --purge` would wipe Supabase. Add the production ref once
->    prod and dev are separate projects.
+> 2. **Seed guard's host denylist still protects nothing** — it blocks only
+>    the dead Neon host. Destructive runs no longer depend on it: `--purge`
+>    refuses unless `SEED_ALLOW_PURGE` names the exact target hostname
+>    (`assertPurgeAllowed`, wired into seed-demo / seed-showcase /
+>    seed-virtual-wall). Add the production ref to the denylist once prod and
+>    dev are separate projects, so plain seeding is covered too.
 > 3. **Email confirmation is on with no SMTP configured**, so a public sign-up
 >    cannot sign in until confirmed. Configure SMTP in Supabase.
 > 4. **`pnpm db:check` reports 6 schema drifts** — pre-existing, identical on Neon.

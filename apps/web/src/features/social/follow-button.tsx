@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useOptimistic, useState, useTransition } from "react";
 
+import { signInRedirectPath } from "@/lib/sign-in-redirect";
 import { followUser, unfollowUser } from "./actions";
 
 /**
@@ -48,9 +49,10 @@ export function FollowButton({
 
   function toggle() {
     if (!signedIn) {
-      router.push(`/sign-in?returnTo=${encodeURIComponent(returnTo)}`);
+      router.push(signInRedirectPath(returnTo));
       return;
     }
+    setError(null);
     const next = !state.following;
 
     startTransition(async () => {

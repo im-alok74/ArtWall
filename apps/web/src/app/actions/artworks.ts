@@ -10,7 +10,7 @@ import { auth } from "@/lib/auth";
 import { expireCatalog } from "@/lib/catalog-cache";
 import { isOwnAsset } from "@/lib/cloudinary";
 import { db } from "@/lib/db/index";
-import { artworks } from "@/lib/db/schema";
+import { artworks, orderItems } from "@/lib/db/schema";
 import { ARTWORK_CATEGORIES } from "@/features/marketplace/categories";
 import { toPaise } from "@/features/physical-wall/money";
 import { canPublishArtwork } from "@/features/policy/engine";
@@ -135,6 +135,62 @@ export async function createArtwork(input: unknown): Promise<FormResult> {
   revalidatePath("/studio/artworks");
   return { ok: true };
 }
+/** True while an order holds this work, or ever has when `ever`. */
+async function hasOrder(artworkId: string, ever: boolean) {
+  const rows = await db
+    .select({ id: orderItems.id })
+    .from(orderItems)
+    .where(
+      ever
+        ? eq(orderItems.artworkId, artworkId)
+        : and(eq(orderItems.artworkId, artworkId), eq(orderItems.active, true))
+    )
+    .limit(1);
+  return rows.length > 0;
+}
+
+export async function updateArtwork(id: string, input: unknown): Promise<FormResult> {
+  const userId = await getUserId();
+  const parsed = artworkSchema.safeParse(input);
+  if (!parsed.success) return formInvalid(parsed.error);
+  const { price, ...data } = parsed.data;
+  const mine = and(eq(artworks.id, id), eq(artworks.userId, userId));
+  const [current] = await db.select().from(artworks).where(mine);
+  if (!current) return formFail("We couldn't find that artwork.");
+
+  // No new upload keeps the image already on the record.
+  const imageUrl = data.imageUrl ?? current.imageUrl;
+  const imagePublicId = data.imageUrl ? data.imagePublicId : current.imagePublicId;
+  if (data.imageUrl && data.imageUrl !== current.imageUrl && !isOwnAsset(data.imageUrl, "artwall/artwork")) {
+    return formFail("That artwork image could not be verified. Please upload it again.", "imageUrl");
+  }
+  // While an order holds the work, checkout owns its availability.
+  if (data.status !== current.status && (await hasOrder(id, false))) {
+    return formFail("An order is holding this work, so its availability can't be changed.", "status");
+  }
+
+  const currentLifecycle = current.lifecycleStatus as LifecycleStatus;
+  let lifecycleStatus = currentLifecycle;
+  if (data.isPublic !== current.isPublic) {
+    lifecycleStatus = data.isPublic ? "published" : "draft";
+    if (lifecycleStatus !== currentLifecycle) {
+      assertArtworkTransition("lifecycle", currentLifecycle, lifecycleStatus);
+    }
+  }
+  if (data.isPublic) {
+    await assertCanPublish(id, { hasTitle: data.title.length > 0, hasImage: Boolean(imageUrl) }, userId);
+  }
+
+  await db
+    .update(artworks)
+    .set({ ...data, imageUrl, imagePublicId, pricePaise: price, lifecycleStatus, updatedAt: new Date() })
+    .where(mine);
+  expireCatalog();
+  revalidatePath("/studio");
+  revalidatePath("/studio/artworks");
+  revalidatePath(`/artwork/${id}`);
+  return { ok: true };
+}
 export async function setArtworkPublic(id: string, isPublic: boolean) {
   const userId = await getUserId();
   const [current] = await db
@@ -173,11 +229,24 @@ export async function setArtworkPublic(id: string, isPublic: boolean) {
   revalidatePath(`/artwork/${id}`);
   return row;
 }
-export async function deleteArtwork(id: string) {
+export async function deleteArtwork(id: string): Promise<FormResult> {
   const userId = await getUserId();
-  await db
-    .delete(artworks)
-    .where(and(eq(artworks.id, id), eq(artworks.userId, userId)));
+  const mine = and(eq(artworks.id, id), eq(artworks.userId, userId));
+  const [current] = await db.select({ id: artworks.id }).from(artworks).where(mine);
+  if (!current) return formFail("We couldn't find that artwork.");
+  const kept = "This work has records (an order, certificate, edition or tag) that must be kept. Make it private instead.";
+  // Order lines would only be unlinked, not refused, by the database.
+  if (await hasOrder(id, true)) return formFail(kept);
+  try {
+    await db.delete(artworks).where(mine);
+  } catch (error) {
+    const code = (error as { code?: string; cause?: { code?: string } });
+    // 23001 / 23503: a restrict or foreign-key constraint.
+    if (["23001", "23503"].includes(code.cause?.code ?? code.code ?? "")) return formFail(kept);
+    throw error;
+  }
   expireCatalog();
+  revalidatePath("/studio");
   revalidatePath("/studio/artworks");
+  return { ok: true };
 }

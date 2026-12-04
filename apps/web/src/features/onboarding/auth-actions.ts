@@ -10,6 +10,7 @@ import {
   retryIn,
   type RateLimitRule,
 } from "@/lib/rate-limit";
+import { safeLocalPath } from "@/lib/sign-in-redirect";
 import { createClient } from "@/lib/supabase/server";
 
 /**
@@ -58,24 +59,32 @@ export async function signInWithPassword(
 export async function signUpWithPassword(
   email: string,
   password: string,
-  name: string
-): Promise<AuthActionResult> {
+  name: string,
+  next?: string
+): Promise<AuthActionResult & { needsConfirmation?: boolean }> {
   const limited = await limit("sign-up", POLICIES.signup);
   if (limited) return limited;
 
   const supabase = await createClient();
   const origin = (await headers()).get("origin") ?? "";
-  const { error } = await supabase.auth.signUp({
+  const returnTo = safeLocalPath(next);
+  const { data, error } = await supabase.auth.signUp({
     email,
     password,
     options: {
       // Copied into `public.user.name` by the handle_new_user trigger
       // (migration 0074), so the profile row is correct from the first insert.
       data: { name },
-      emailRedirectTo: `${origin}/api/auth/callback`,
+      emailRedirectTo: `${origin}/api/auth/callback${
+        returnTo ? `?next=${encodeURIComponent(returnTo)}` : ""
+      }`,
     },
   });
-  return { error: error ? { code: error.code, message: error.message } : null };
+  return {
+    error: error ? { code: error.code, message: error.message } : null,
+    // No session means Supabase is waiting for the emailed confirmation.
+    needsConfirmation: !error && !data.session,
+  };
 }
 
 export async function requestPasswordReset(email: string): Promise<AuthActionResult> {
@@ -90,7 +99,7 @@ export async function requestPasswordReset(email: string): Promise<AuthActionRes
   const supabase = await createClient();
   const origin = (await headers()).get("origin") ?? "";
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
-    redirectTo: `${origin}/api/auth/callback?next=/studio/settings`,
+    redirectTo: `${origin}/api/auth/callback?next=/reset-password`,
   });
 
   // Deliberately not surfaced (SEC-2.12, account enumeration): the caller
@@ -98,6 +107,23 @@ export async function requestPasswordReset(email: string): Promise<AuthActionRes
   // and swallowed rather than telling the sender whether the address exists.
   if (error) console.error("[auth] Password reset request failed", error);
   return { error: null };
+}
+
+/**
+ * Set a new password for the signed-in user, which is who the emailed recovery
+ * link leaves you as.
+ */
+export async function updatePassword(password: string): Promise<AuthActionResult> {
+  const limited = await limit("password-update", POLICIES.login);
+  if (limited) return limited;
+
+  if (typeof password !== "string" || password.length < 8) {
+    return { error: { code: "weak_password", message: "Use at least 8 characters." } };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase.auth.updateUser({ password });
+  return { error: error ? { code: error.code, message: error.message } : null };
 }
 
 export async function signOut(): Promise<AuthActionResult> {

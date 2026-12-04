@@ -8,6 +8,7 @@ import {
   assertSafeSeedTarget,
   hostOf,
   isForbiddenHost,
+  isPurgeConfirmed,
 } from "../../../../scripts/seed-guard.mjs";
 
 /**
@@ -87,5 +88,35 @@ describe("seed guard", () => {
     expect(isForbiddenHost("ep-royal-wildflower-x.neon.tech")).toBe(true);
     expect(isForbiddenHost("ep-royal-sunflower-x.neon.tech")).toBe(false);
     expect(isForbiddenHost("localhost")).toBe(false);
+  });
+});
+
+/**
+ * FORBIDDEN_HOST_FRAGMENTS is a denylist, and a denylist fails OPEN - it is
+ * empty in practice, so it clears the live database. A destructive run
+ * therefore also has to be confirmed positively, by naming the host it is
+ * about to delete rows from.
+ */
+describe("purge confirmation", () => {
+  const HOST = "db.nibhjciuatdfljwicykm.supabase.co";
+
+  it("allows a purge when the operator names the exact host", () => {
+    expect(isPurgeConfirmed(HOST, HOST)).toBe(true);
+  });
+
+  it("ignores case and surrounding whitespace", () => {
+    expect(isPurgeConfirmed(HOST, `  ${HOST.toUpperCase()} `)).toBe(true);
+  });
+
+  it.each([
+    ["unset", undefined],
+    ["empty", ""],
+    ["whitespace", "   "],
+    ["a different host", "localhost"],
+    ["a prefix of the host", HOST.slice(0, 12)],
+    ["a wildcard", "*"],
+    ["a truthy yes", "true"],
+  ])("refuses a purge when SEED_ALLOW_PURGE is %s", (_label, value) => {
+    expect(isPurgeConfirmed(HOST, value as string | undefined)).toBe(false);
   });
 });

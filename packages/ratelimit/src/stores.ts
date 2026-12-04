@@ -19,9 +19,24 @@ export interface RateLimitStore {
   hit(hashedKey: string, rule: RateLimitRule): Promise<StoreHit>;
 }
 
-/** Keys are HMAC'd before storage: no raw IP/email at rest (DPDP). */
+/**
+ * Keys are HMAC'd before storage: no raw IP/email at rest (DPDP).
+ *
+ * SERVER_SECRET first, matching apps/web/src/lib/server-secret.ts.
+ * BETTER_AUTH_SECRET was the only variable read here, and the Supabase
+ * migration replaced it with SERVER_SECRET in .env.example — so a deployment
+ * configured from the current example keyed these hashes with the literal
+ * below, which is public in this repo and so lets anyone with read access on
+ * `rate_limits` confirm an IP or email by hashing a guess.
+ *
+ * The literal stays as a last resort rather than a throw: a weak key only
+ * weakens the at-rest hashing, while throwing would take the rate limiter (a
+ * fail-closed security control) down with it wherever no secret is set.
+ */
 export function hashKey(key: string): string {
-  return createHmac("sha256", process.env.BETTER_AUTH_SECRET ?? "artwall-rate-limit")
+  const secret =
+    process.env.SERVER_SECRET ?? process.env.BETTER_AUTH_SECRET ?? "artwall-rate-limit";
+  return createHmac("sha256", secret)
     .update(key)
     .digest("hex");
 }

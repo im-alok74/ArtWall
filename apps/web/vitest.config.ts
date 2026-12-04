@@ -76,6 +76,13 @@ export default defineConfig({
   ...shared,
   test: {
     globals: true,
+    // Vitest defaults to 5s per test. That covers the assertions here easily,
+    // but not the cold module-graph load the heavier files pay on first import
+    // (COA PDF generation, the whole physical-wall graph) when several run in
+    // parallel on a loaded machine: a random handful of unrelated tests then
+    // fail with "Test timed out in 5000ms" and pass on a rerun. The budget is
+    // the only thing at fault, so raise it rather than retry flaky files.
+    testTimeout: 20_000,
     exclude: [...worktreeExcludes, "**/*.db.test.ts"],
     coverage,
     // Hermetic: no .env is loaded, so anything the app reads from process.env

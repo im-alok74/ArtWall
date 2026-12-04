@@ -37,6 +37,14 @@ export default async function CartPage() {
                   {l.issueMessage && (
                     <p role="alert" className="text-destructive mt-1 text-sm">
                       Can&rsquo;t be bought right now: {l.issueMessage}
+                      {l.heldByOrder && (
+                        <>
+                          {" "}
+                          <Link href={`/orders/${l.heldByOrder}`} className="underline">
+                            Open that order
+                          </Link>
+                        </>
+                      )}
                     </p>
                   )}
                   {l.curatorUserId && !l.issue && <p className="text-ink-muted mt-1 text-xs">Curated pick</p>}

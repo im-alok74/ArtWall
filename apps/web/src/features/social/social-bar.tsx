@@ -4,6 +4,7 @@ import { Bookmark, Heart, MessageCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useOptimistic, useState, useTransition } from "react";
 
+import { signInRedirectPath } from "@/lib/sign-in-redirect";
 import { likeArtwork, saveArtwork, unlikeArtwork, unsaveArtwork } from "./actions";
 import type { ArtworkSocial } from "./actions";
 
@@ -22,12 +23,10 @@ export function SocialBar({
   artworkId,
   initial,
   signedIn,
-  onCommentClick,
 }: {
   artworkId: string;
   initial: ArtworkSocial;
   signedIn: boolean;
-  onCommentClick?: () => void;
 }) {
   const router = useRouter();
   const [, startTransition] = useTransition();
@@ -40,12 +39,13 @@ export function SocialBar({
 
   function requireSignIn(): boolean {
     if (signedIn) return false;
-    router.push(`/sign-in?returnTo=/artwork/${artworkId}`);
+    router.push(signInRedirectPath(`/artwork/${artworkId}`));
     return true;
   }
 
   function toggleLike() {
     if (requireSignIn()) return;
+    setError(null);
     const nextLiked = !state.viewerLiked;
 
     startTransition(async () => {
@@ -63,6 +63,7 @@ export function SocialBar({
 
   function toggleSave() {
     if (requireSignIn()) return;
+    setError(null);
     const nextSaved = !state.viewerSaved;
 
     startTransition(async () => {
@@ -90,15 +91,14 @@ export function SocialBar({
           <span className="tabular-nums">{state.likeCount}</span>
         </button>
 
-        <button
-          type="button"
-          onClick={onCommentClick}
+        <a
+          href="#comments"
           className="text-ink-muted hover:text-ink flex items-center gap-2 text-sm transition-colors"
-          aria-label="Comments"
+          aria-label={`Comments (${state.commentCount})`}
         >
           <MessageCircle aria-hidden className="size-5" />
           <span className="tabular-nums">{state.commentCount}</span>
-        </button>
+        </a>
 
         <button
           type="button"

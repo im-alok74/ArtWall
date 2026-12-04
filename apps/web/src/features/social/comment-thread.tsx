@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 
+import { signInRedirectPath } from "@/lib/sign-in-redirect";
 import { deleteComment, postComment, type CommentView } from "./actions";
 
 /**
@@ -44,7 +45,7 @@ export function CommentThread({
       ) : (
         <p className="text-ink-muted text-sm">
           <Link
-            href={`/sign-in?returnTo=/artwork/${artworkId}`}
+            href={signInRedirectPath(`/artwork/${artworkId}`)}
             className="underline underline-offset-4"
           >
             Sign in
@@ -107,7 +108,8 @@ function Comment({
 }) {
   const router = useRouter();
   const [replying, setReplying] = useState(false);
-  const [, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
 
   if (comment.deleted) {
     return <p className="text-ink-muted text-sm italic">Comment removed</p>;
@@ -146,17 +148,27 @@ function Comment({
           <button
             type="button"
             className="hover:underline"
-            onClick={() =>
+            disabled={pending}
+            onClick={() => {
+              if (!window.confirm("Remove this comment? This can't be undone.")) return;
+              setError(null);
               startTransition(async () => {
-                await deleteComment(comment.id);
-                router.refresh();
-              })
-            }
+                const result = await deleteComment(comment.id);
+                if (!result.ok) setError(result.error);
+                else router.refresh();
+              });
+            }}
           >
             {viewerId === comment.authorId ? "Delete" : "Remove"}
           </button>
         )}
       </div>
+
+      {error && (
+        <p role="alert" className="text-xs text-red-600">
+          {error}
+        </p>
+      )}
 
       {replying && (
         <div className="mt-2">

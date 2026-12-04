@@ -30,8 +30,9 @@ const FORBIDDEN_HOST_FRAGMENTS = [
   // dev/staging database and is seeded regularly — adding it would break
   // `seed-demo.mjs` and `seed-accounts.mjs` against the only database there is.
   //
-  // The moment a separate production project exists, its ref goes here, or
-  // `seed-demo.mjs --purge` will wipe production without complaining.
+  // The moment a separate production project exists, its ref goes here. Until
+  // then, destructive runs are held by assertPurgeAllowed below instead, which
+  // makes the operator name the host being purged.
 ];
 
 // shortcut: seed guard currently blocks only a dead Neon host. Add the real
@@ -118,4 +119,37 @@ export function resolveSeedTarget(opts = {}) {
     );
     process.exit(1);
   }
+}
+
+/**
+ * Gate every destructive (`--purge`) run on the operator naming the target.
+ *
+ * FORBIDDEN_HOST_FRAGMENTS above is a denylist, and a denylist fails OPEN: it
+ * is empty in practice, so it clears the live database. This is the other half,
+ * and it fails closed - a purge runs only when SEED_ALLOW_PURGE holds the exact
+ * hostname being purged, which cannot be inherited from apps/web/.env or typed
+ * by accident.
+ *
+ * Exported for tests.
+ * @param {string} host the hostname already cleared by assertSafeSeedTarget
+ * @param {string | undefined} allowed the value of SEED_ALLOW_PURGE
+ */
+export function isPurgeConfirmed(host, allowed) {
+  const named = (allowed ?? "").trim().toLowerCase();
+  return named.length > 0 && named === host.trim().toLowerCase();
+}
+
+/**
+ * The entry point a script's purge branch calls. Refuses unless the operator
+ * named this host in SEED_ALLOW_PURGE.
+ * @param {string} host
+ */
+export function assertPurgeAllowed(host) {
+  if (isPurgeConfirmed(host, process.env.SEED_ALLOW_PURGE)) return;
+  console.error(
+    `REFUSED: --purge deletes rows from ${host}.
+` +
+      `Confirm the target by naming it:  SEED_ALLOW_PURGE='${host}' <the same command>`
+  );
+  process.exit(1);
 }
