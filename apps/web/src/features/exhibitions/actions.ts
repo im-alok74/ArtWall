@@ -2,7 +2,7 @@
 
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
-import { eq, and, desc } from "drizzle-orm";
+import { eq, and, desc, isNull, notExists } from "drizzle-orm";
 import { z } from "zod";
 
 import { auth } from "@/lib/auth";
@@ -13,6 +13,7 @@ import {
   exhibitionArtworks,
   exhibitionTransitions,
   artworks,
+  artworkBlocks,
   artistProfiles,
 } from "@/lib/db/schema";
 import { recordAudit } from "@/features/physical-wall/audit";
@@ -26,7 +27,7 @@ import {
 } from "@/features/physical-wall/actions/shared";
 import { canExhibit, type Decision } from "@/features/policy/engine";
 import { logPolicyDecision } from "@/features/policy/log";
-import { loadTrustDimensions } from "@/features/policy/trust";
+import { isArtworkBlocked, loadTrustDimensions } from "@/features/policy/trust";
 import { assertArtworkTransition, type ExhibitionStatus } from "@/features/artworks/state-machine";
 import {
   canTransitionExhibition,
@@ -120,6 +121,7 @@ export async function addArtworkToExhibition(exhibitionId: string, artworkId: st
       .from(artworks)
       .where(and(eq(artworks.id, input.artworkId), eq(artworks.userId, userId)));
     if (!art) throw new PreconditionError("Artwork not found");
+    if (await isArtworkBlocked(input.artworkId)) throw new PreconditionError("This artwork is blocked and cannot be exhibited.");
 
     await db
       .insert(exhibitionArtworks)
@@ -174,9 +176,9 @@ export async function publishExhibition(
       if (exh.endDate! < exh.startDate!) throw new PreconditionError("The end date is before the start date.");
 
       // BE-3.03/BE-3.04: every artwork going on public display must clear the
-      // section-14 hard gate — physical binding verified AND blockchain
-      // anchored — read from the five real trust dimensions (BE-3.05), never
-      // from a collapsed status column.
+      // exhibition hard gate (artist identity, physical binding AND blockchain
+      // anchor), read from the real trust dimensions (BE-3.05), never from a
+      // collapsed status column.
       //
       // 0079: ONLY for a physical exhibition. A virtual one occupies no wall
       // slot — nothing ships, nothing is installed, no QR is bound — so Bible
@@ -186,16 +188,22 @@ export async function publishExhibition(
       // surface (`placeArtworkOnSlot` in features/wallos/virtual-wall), so
       // both virtual paths agree. Everything else below — dates, at least one
       // artwork, ownership, the state machine — still applies to both.
-      for (const { artworkId } of exh.kind === "virtual" ? [] : memberRows) {
+      // A staff block (0092) applies to virtual shows too.
+      for (const { artworkId } of memberRows) {
+        const artworkBlocked = await isArtworkBlocked(artworkId);
+        if (exh.kind === "virtual") {
+          if (artworkBlocked) throw new PreconditionError(`Artwork ${artworkId} is not eligible to exhibit: ARTWORK_BLOCKED.`);
+          continue;
+        }
         const trust = await loadTrustDimensions(artworkId);
-        const decision = canExhibit({ trust });
+        const decision = canExhibit({ trust, artworkBlocked });
         await logPolicyDecision({
           gate: "canExhibit",
           subjectType: "artwork",
           subjectId: artworkId,
           actorId: actor.id,
           decision,
-          inputs: { trust },
+          inputs: { trust, artworkBlocked },
         });
         if (!decision.allow) {
           throw new PreconditionError(
@@ -287,8 +295,8 @@ export async function getExhibitionEligibility(
 
     const entries = await Promise.all(
       memberRows.map(async ({ artworkId }) => {
-        const trust = await loadTrustDimensions(artworkId);
-        return [artworkId, canExhibit({ trust })] as const;
+        const [trust, artworkBlocked] = await Promise.all([loadTrustDimensions(artworkId), isArtworkBlocked(artworkId)]);
+        return [artworkId, canExhibit({ trust, artworkBlocked })] as const;
       })
     );
     return Object.fromEntries(entries);
@@ -378,7 +386,18 @@ async function loadPublicExhibition(id: string) {
       artistProfiles,
       and(eq(artistProfiles.userId, artworks.userId), eq(artistProfiles.published, true))
     )
-    .where(and(eq(exhibitionArtworks.exhibitionId, id), eq(artworks.isPublic, true)))
+    .where(
+      and(
+        eq(exhibitionArtworks.exhibitionId, id),
+        eq(artworks.isPublic, true),
+        notExists(
+          db
+            .select({ id: artworkBlocks.id })
+            .from(artworkBlocks)
+            .where(and(eq(artworkBlocks.artworkId, artworks.id), isNull(artworkBlocks.liftedAt)))
+        )
+      )
+    )
     .orderBy(exhibitionArtworks.displayOrder);
 
   const [artist] = await db

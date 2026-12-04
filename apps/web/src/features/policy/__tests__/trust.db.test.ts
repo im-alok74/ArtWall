@@ -157,6 +157,8 @@ describe("loadTrustDimensions", () => {
     const artist = await makeUser();
     const art = await makeArtwork(artist.id);
 
+    await q(`update "user" set identity_verified = true where id = $1`, [artist.id]);
+
     const tagId = tid("tag");
     await q(`insert into art_tags (id, tag_uid) values ($1, $1)`, [tagId]);
     await q(`update art_tags set artwork_id = $2, bound_at = now(), bound_by = $3 where id = $1`, [
@@ -177,7 +179,7 @@ describe("loadTrustDimensions", () => {
     let trust = await loadTrustDimensions(art);
     expect(trust.bindingLevel).toBe("B2");
     expect(trust.provenanceLevel).toBe("P2");
-    expect(canExhibit({ trust }).allow).toBe(false);
+    expect(canExhibit({ trust, artworkBlocked: false }).allow).toBe(false);
 
     // Anchor the commitment on-chain (gateway.ts's recordOnChainProvenance
     // path) -> P3. Binding is still only B2 (no verified scan yet) -> still denied.
@@ -186,13 +188,13 @@ describe("loadTrustDimensions", () => {
     ]);
     trust = await loadTrustDimensions(art);
     expect(trust.provenanceLevel).toBe("P3");
-    expect(canExhibit({ trust }).allow).toBe(true); // B2 + P3 already clears the bar
+    expect(canExhibit({ trust, artworkBlocked: false }).allow).toBe(true); // B2 + P3 already clears the bar
 
     // A real verified scan (BC-3.09/3.11's resolveTagScan) pushes binding to
     // B3 — exhibitable and at the strongest state on both dimensions.
     await q(`insert into art_tag_scans (id, tag_id) values ($1, $2)`, [tid("tscan"), tagId]);
     trust = await loadTrustDimensions(art);
     expect(trust.bindingLevel).toBe("B3");
-    expect(canExhibit({ trust }).allow).toBe(true);
+    expect(canExhibit({ trust, artworkBlocked: false }).allow).toBe(true);
   });
 });

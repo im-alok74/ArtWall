@@ -24,13 +24,14 @@ const complete = { startDate: "2031-03-01", endDate: "2031-03-31" };
 
 /**
  * BE-3.03/BE-3.04: publishExhibition now runs every member artwork through
- * canExhibit (physical binding verified AND blockchain anchored). These
+ * canExhibit (artist identity, physical binding AND blockchain anchor). These
  * exhibition CRUD/permission tests predate that gate and otherwise test
  * ownership/validation, not trust dimensions — so give the fixture artwork
  * a bound tag and a minted commitment to clear the gate, same as
  * trust.db.test.ts's own real-row setup.
  */
 async function makeExhibitableArtwork(userId: string) {
+  await q(`update "user" set identity_verified = true where id = $1`, [userId]);
   const art = await makeArtwork(userId);
   const tag = tid("tag");
   await q(`insert into art_tags (id, tag_uid) values ($1, $1)`, [tag]);

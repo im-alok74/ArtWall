@@ -1037,6 +1037,17 @@ export const exhibitionArtworks = pgTable("exhibition_artworks", {
   displayOrder: integer("display_order").notNull().default(0),
 }, (t) => [primaryKey({ columns: [t.exhibitionId, t.artworkId] })]);
 
+/** Staff blocks on artworks (0092). A row with a null liftedAt is a live block. */
+export const artworkBlocks = pgTable("artwork_blocks", {
+  id: text("id").primaryKey(),
+  artworkId: text("artwork_id").notNull(),
+  reason: text("reason").notNull(),
+  blockedBy: text("blocked_by"),
+  blockedAt: timestamp("blocked_at", { withTimezone: true }).notNull().defaultNow(),
+  liftedBy: text("lifted_by"),
+  liftedAt: timestamp("lifted_at", { withTimezone: true }),
+});
+
 /** Append-only audit trail of every exhibition lifecycle move (BE-3.08, 0051). */
 export const exhibitionTransitions = pgTable("exhibition_transitions", {
   id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),

@@ -16,6 +16,7 @@ import {
   wallosSlots,
 } from "@/lib/db/schema";
 import { recordAudit } from "@/features/physical-wall/audit";
+import { isArtworkBlocked } from "@/features/policy/trust";
 import {
   getActor,
   hasAdminRole,
@@ -278,7 +279,7 @@ export async function canPlaceVirtualArt(): Promise<boolean> {
  * binding would make the 3D wall unusable for exactly the works it exists to
  * show. What is enforced instead: the artwork must exist and be public
  * (§A13), and only Super Admin decides. If product later wants the physical
- * gate here too, call `canExhibit(await loadTrustDimensions(artworkId))` and
+ * gate here too, call `canExhibit` with `loadTrustDimensions(artworkId)` and
  * log it via `logPolicyDecision` — deliberately not done now rather than
  * guessed at.
  */
@@ -305,6 +306,9 @@ export async function placeArtworkOnSlot(raw: {
     if (!artwork) throw new PreconditionError(`No artwork with id "${input.artworkId}".`);
     if (!artwork.isPublic) {
       throw new PreconditionError("That artwork is private. Make it public before showing it.");
+    }
+    if (await isArtworkBlocked(artwork.id)) {
+      throw new PreconditionError("That artwork is blocked and cannot be shown.");
     }
 
     // Invariant 1: one live placement per slot. Checked here for a readable

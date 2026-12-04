@@ -17,4 +17,5 @@ export const REASON_COPY: Record<ReasonCode, string> = {
   ARTWORK_NOT_PUBLISHED: "This artwork is not published yet.",
   ALREADY_LISTED: "This artwork is already listed.",
   ALREADY_MINTED: "This artwork has already been minted.",
+  ARTWORK_BLOCKED: "This artwork has been blocked by our content team.",
 };
