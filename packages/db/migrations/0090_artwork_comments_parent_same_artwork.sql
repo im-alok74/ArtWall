@@ -1,4 +1,4 @@
--- 0088: a reply may only point at a comment on the SAME artwork.
+-- 0090: a reply may only point at a comment on the SAME artwork.
 --
 -- 0075 created artwork_comments with a plain self-FK on parent_id and said so
 -- in its own comment:

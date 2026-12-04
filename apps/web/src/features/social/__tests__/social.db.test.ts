@@ -94,7 +94,7 @@ describe("comments", () => {
     ).rejects.toThrow(/artwork_comments_body_len/);
   });
 
-  it("refuses a reply whose parent lives on a different artwork (0088)", async () => {
+  it("refuses a reply whose parent lives on a different artwork (0090)", async () => {
     const owner = (await makeUser()).id;
     const author = (await makeUser()).id;
     const here = await makeArtwork(owner);
@@ -136,7 +136,7 @@ describe("comments", () => {
       [reply, artwork, owner, parent]
     );
 
-    // 0088 swapped the single-column parent FK for a composite one; the
+    // 0090 swapped the single-column parent FK for a composite one; the
     // cascade has to survive that swap.
     await q(`delete from artwork_comments where id = $1`, [parent]);
     expect(await q(`select id from artwork_comments where id = $1`, [reply])).toHaveLength(0);
