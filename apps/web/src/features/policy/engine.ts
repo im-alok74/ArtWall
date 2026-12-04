@@ -78,7 +78,8 @@ export type ReasonCode =
   | "CURATION_NOT_APPROVED"
   | "ARTWORK_NOT_PUBLISHED"
   | "ALREADY_LISTED"
-  | "ALREADY_MINTED";
+  | "ALREADY_MINTED"
+  | "ARTWORK_BLOCKED";
 
 export interface Decision {
   allow: boolean;
@@ -96,6 +97,8 @@ export interface PublishFacts {
 }
 export interface ExhibitFacts {
   trust: TrustDimensions;
+  /** A live staff block on the artwork. */
+  artworkBlocked: boolean;
 }
 export interface SecondarySellFacts {
   trust: TrustDimensions;
@@ -149,6 +152,7 @@ export function canExhibit(facts: ExhibitFacts): Decision {
     ? PROVENANCE_RANK[trust.provenanceLevel] >= PROVENANCE_RANK.P3
     : trust.blockchainAnchored;
 
+  if (facts.artworkBlocked) reasons.push("ARTWORK_BLOCKED");
   if (!trust.identityVerified) reasons.push("IDENTITY_NOT_VERIFIED");
   if (!bindingOk) reasons.push("PHYSICAL_BINDING_NOT_VERIFIED");
   if (!provenanceOk) reasons.push("BLOCKCHAIN_NOT_ANCHORED");

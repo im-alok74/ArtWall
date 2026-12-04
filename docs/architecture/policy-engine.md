@@ -42,7 +42,7 @@ export interface Decision {
 }
 
 function canPublishArtwork(facts: { hasTitle: boolean; hasImage: boolean }): Decision;
-function canExhibit(facts: { trust: TrustDimensions }): Decision;
+function canExhibit(facts: { trust: TrustDimensions; artworkBlocked: boolean }): Decision;
 function canSecondarySell(facts: { trust: TrustDimensions; isPublished: boolean }): Decision;
 function canList(facts: { trust: TrustDimensions; isPublished: boolean; alreadyListed: boolean }): Decision;
 function canMint(facts: { trust: TrustDimensions; alreadyMinted: boolean }): Decision;
@@ -60,9 +60,10 @@ a stable, synchronous contract today.
 
 ```ts
 import { canExhibit } from "@/features/policy/engine";
+import { isArtworkBlocked } from "@/features/policy/trust";
 import { logPolicyDecision } from "@/features/policy/log";
 
-const decision = canExhibit({ trust });
+const decision = canExhibit({ trust, artworkBlocked: await isArtworkBlocked(artworkId) });
 await logPolicyDecision({
   gate: "canExhibit",
   subjectType: "artwork",
@@ -91,7 +92,8 @@ dimensions — `identityVerified`, `physicalBindingVerified` and
 `blockchainAnchored`. COA and curation are **not** part of this gate; they gate
 other operations (`canSecondarySell`, `canList`, `canMint`). An unverified
 artist is refused with `IDENTITY_NOT_VERIFIED` whatever the other two say. For
-a verified artist, all four combinations are covered in `engine.test.ts`:
+a verified artist, all four combinations are covered in `engine.test.ts`. A live
+staff block (`artwork_blocks`, 0092) refuses with `ARTWORK_BLOCKED` regardless:
 
 | physicalBindingVerified | blockchainAnchored | allow | reasons |
 |---|---|---|---|
@@ -107,11 +109,11 @@ DB-3.01 landed the canonical five-dimension loader:
 `src/features/policy/trust.ts`. Call it, pass the result straight to a gate:
 
 ```ts
-import { loadTrustDimensions } from "@/features/policy/trust";
+import { isArtworkBlocked, loadTrustDimensions } from "@/features/policy/trust";
 import { canExhibit } from "@/features/policy/engine";
 
 const trust = await loadTrustDimensions(artworkId);
-const decision = canExhibit({ trust });
+const decision = canExhibit({ trust, artworkBlocked: await isArtworkBlocked(artworkId) });
 ```
 
 It reads each dimension live from its existing source-of-truth table below —

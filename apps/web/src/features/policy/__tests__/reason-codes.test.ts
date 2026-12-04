@@ -14,6 +14,7 @@ const ALL_REASON_CODES: ReasonCode[] = [
   "ARTWORK_NOT_PUBLISHED",
   "ALREADY_LISTED",
   "ALREADY_MINTED",
+    "ARTWORK_BLOCKED",
 ];
 
 describe("REASON_COPY", () => {

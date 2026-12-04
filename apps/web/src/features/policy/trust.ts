@@ -1,9 +1,9 @@
 import "server-only";
 
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
 
 import { db, pool } from "@/lib/db/index";
-import { artTags, artworks, coaCertificates, curatorPicks, mintCommitments, user } from "@/lib/db/schema";
+import { artTags, artworkBlocks, artworks, coaCertificates, curatorPicks, mintCommitments, user } from "@/lib/db/schema";
 import type { TrustDimensions } from "@/features/policy/engine";
 import { computeBindingLevel, computeProvenanceLevel } from "@/features/policy/levels";
 
@@ -14,6 +14,16 @@ import { computeBindingLevel, computeProvenanceLevel } from "@/features/policy/l
 // deliberately carries the level forward into "revoked"/"failed" rather than
 // resetting it (docs/architecture/policy-engine.md's "coa_level drift fix").
 const COA_ISSUED_STATUSES = ["issued", "metadata_pinned", "minting", "minted", "failed"] as const;
+
+/** A live staff block (0092). Not a trust dimension: it overrides all of them. */
+export async function isArtworkBlocked(artworkId: string): Promise<boolean> {
+  const rows = await db
+    .select({ id: artworkBlocks.id })
+    .from(artworkBlocks)
+    .where(and(eq(artworkBlocks.artworkId, artworkId), isNull(artworkBlocks.liftedAt)))
+    .limit(1);
+  return rows.length > 0;
+}
 
 /**
  * DB-3.01: the canonical loader for {@link TrustDimensions}.

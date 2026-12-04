@@ -39,30 +39,35 @@ describe("canPublishArtwork", () => {
 // BE-3.04: section-14 hard gate — exhibitable only when BOTH physical binding
 // is verified AND blockchain provenance is anchored. All four combinations.
 describe("canExhibit (section 14 hard gate)", () => {
+  it("denies a blocked artwork whatever its trust dimensions say", () => {
+    const d = canExhibit({ artworkBlocked: true, trust: FULL_TRUST });
+    expect(d.allow).toBe(false);
+    expect(d.reasons).toEqual(["ARTWORK_BLOCKED"]);
+  });
   it("denies an unverified artist even when bound and anchored", () => {
-    const d = canExhibit({ trust: { ...FULL_TRUST, identityVerified: false } });
+    const d = canExhibit({ artworkBlocked: false, trust: { ...FULL_TRUST, identityVerified: false } });
     expect(d.allow).toBe(false);
     expect(d.reasons).toEqual(["IDENTITY_NOT_VERIFIED"]);
   });
   it("denies when neither is verified", () => {
-    const d = canExhibit({ trust: { ...ARTIST_ONLY, physicalBindingVerified: false, blockchainAnchored: false } });
+    const d = canExhibit({ artworkBlocked: false, trust: { ...ARTIST_ONLY, physicalBindingVerified: false, blockchainAnchored: false } });
     expect(d.allow).toBe(false);
     expect(d.reasons).toEqual(
       expect.arrayContaining(["PHYSICAL_BINDING_NOT_VERIFIED", "BLOCKCHAIN_NOT_ANCHORED"])
     );
   });
   it("denies when only physical binding is verified", () => {
-    const d = canExhibit({ trust: { ...ARTIST_ONLY, physicalBindingVerified: true, blockchainAnchored: false } });
+    const d = canExhibit({ artworkBlocked: false, trust: { ...ARTIST_ONLY, physicalBindingVerified: true, blockchainAnchored: false } });
     expect(d.allow).toBe(false);
     expect(d.reasons).toEqual(["BLOCKCHAIN_NOT_ANCHORED"]);
   });
   it("denies when only blockchain is anchored", () => {
-    const d = canExhibit({ trust: { ...ARTIST_ONLY, physicalBindingVerified: false, blockchainAnchored: true } });
+    const d = canExhibit({ artworkBlocked: false, trust: { ...ARTIST_ONLY, physicalBindingVerified: false, blockchainAnchored: true } });
     expect(d.allow).toBe(false);
     expect(d.reasons).toEqual(["PHYSICAL_BINDING_NOT_VERIFIED"]);
   });
   it("allows only when both are verified", () => {
-    const d = canExhibit({ trust: { ...ARTIST_ONLY, physicalBindingVerified: true, blockchainAnchored: true } });
+    const d = canExhibit({ artworkBlocked: false, trust: { ...ARTIST_ONLY, physicalBindingVerified: true, blockchainAnchored: true } });
     expect(d.allow).toBe(true);
     expect(d.reasons).toEqual([]);
   });
@@ -73,6 +78,7 @@ describe("canExhibit (section 14 hard gate)", () => {
   describe("with granular BC-3.08/3.12 levels", () => {
     it("denies P2 (commitment pending, not yet anchored) even if blockchainAnchored boolean were true", () => {
       const d = canExhibit({
+        artworkBlocked: false,
         trust: { ...ARTIST_ONLY, bindingLevel: "B2", provenanceLevel: "P2", blockchainAnchored: true, physicalBindingVerified: true },
       });
       expect(d.allow).toBe(false);
@@ -80,23 +86,23 @@ describe("canExhibit (section 14 hard gate)", () => {
     });
 
     it("allows P3 (anchored) with B2 (bound)", () => {
-      const d = canExhibit({ trust: { ...ARTIST_ONLY, bindingLevel: "B2", provenanceLevel: "P3" } });
+      const d = canExhibit({ artworkBlocked: false, trust: { ...ARTIST_ONLY, bindingLevel: "B2", provenanceLevel: "P3" } });
       expect(d.allow).toBe(true);
     });
 
     it("allows P4 (minted) with B3 (crypto-verified)", () => {
-      const d = canExhibit({ trust: { ...ARTIST_ONLY, bindingLevel: "B3", provenanceLevel: "P4" } });
+      const d = canExhibit({ artworkBlocked: false, trust: { ...ARTIST_ONLY, bindingLevel: "B3", provenanceLevel: "P4" } });
       expect(d.allow).toBe(true);
     });
 
     it("denies B1 (provisioned, not bound) even at P4", () => {
-      const d = canExhibit({ trust: { ...ARTIST_ONLY, bindingLevel: "B1", provenanceLevel: "P4" } });
+      const d = canExhibit({ artworkBlocked: false, trust: { ...ARTIST_ONLY, bindingLevel: "B1", provenanceLevel: "P4" } });
       expect(d.allow).toBe(false);
       expect(d.reasons).toContain("PHYSICAL_BINDING_NOT_VERIFIED");
     });
 
     it("denies B0/P0", () => {
-      const d = canExhibit({ trust: { ...ARTIST_ONLY, bindingLevel: "B0", provenanceLevel: "P0" } });
+      const d = canExhibit({ artworkBlocked: false, trust: { ...ARTIST_ONLY, bindingLevel: "B0", provenanceLevel: "P0" } });
       expect(d.allow).toBe(false);
       expect(d.reasons).toEqual(
         expect.arrayContaining(["PHYSICAL_BINDING_NOT_VERIFIED", "BLOCKCHAIN_NOT_ANCHORED"]),
