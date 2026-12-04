@@ -48,6 +48,16 @@ jobs:
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
 
+      # The Drizzle schema and the migrations are two descriptions of one
+      # database and nothing was comparing them, so they drifted: six columns
+      # were wrong or missing in Drizzle while every other check stayed green.
+      # The database is already migrated at this point, so the comparison is
+      # free here.
+      - name: Drizzle schema matches the migrated database
+        run: pnpm db:check
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+
       - name: Build
         run: pnpm build
         env:

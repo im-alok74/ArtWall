@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   bigint,
   boolean,
@@ -507,6 +508,8 @@ export const pwLedger = pgTable("pw_ledger", {
    * Join on this for revenue-per-booking, never on parsed source_ref.
    */
   bookingId: text("booking_id"),
+  /** FK -> commission_policy_versions.id (0044): the rates this entry was cut at. */
+  commissionPolicyVersionId: text("commission_policy_version_id"),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -751,6 +754,8 @@ export const pwNotifications = pgTable("pw_notifications", {
   /** Outbox retry state (0052). */
   nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
   claimedAt: timestamp("claimed_at", { withTimezone: true }),
+  /** Template/payload contract this row was rendered against (0058, BE-3.22). */
+  schemaVersion: integer("schema_version").notNull().default(1),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -995,6 +1000,8 @@ export const mintCommitments = pgTable("mint_commitments", {
   mintTxHash: text("mint_tx_hash"),
   /** Sibling path to merkle_roots.root_hash (0x bytes32[]), written by the merkle-root cron. */
   merkleProof: jsonb("merkle_proof").$type<string[]>(),
+  /** FK -> commission_policy_versions.id (0044): the royalty rates in force. */
+  commissionPolicyVersionId: text("commission_policy_version_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -1086,7 +1093,14 @@ export const artTags = pgTable("art_tags", {
   /** 0-3, generated from binding_status/key_reference/sun_counter_last_seen
    *  on this same row (DB-3.01, 0052). Read-only — Postgres computes it, this
    *  is a plain column decl for typed reads only, never written from here. */
-  bindingLevel: integer("binding_level"),
+  bindingLevel: integer("binding_level").generatedAlwaysAs(
+    sql`case
+      when binding_status = 'bound' and key_reference is not null and sun_counter_last_seen is not null then 3
+      when binding_status = 'bound' and key_reference is not null then 2
+      when binding_status = 'bound' then 1
+      else 0
+    end`
+  ),
 });
 
 /* ── PolicyEngine (Phase 3) ───────────────────────────────────────────────── */
@@ -1172,7 +1186,14 @@ export const demandAggregates = pgTable("demand_aggregates", {
  */
 export const escrowHolds = pgTable("escrow_holds", {
   id: text("id").primaryKey(),
-  bookingId: text("booking_id").notNull(),
+  /**
+   * A hold belongs to exactly one of a booking or a seller sub-order, enforced
+   * by the `escrow_holds_one_target` XOR check (0067). Nullable since 0067 —
+   * marketplace holds carry seller_order_id instead.
+   */
+  bookingId: text("booking_id"),
+  /** FK -> seller_orders.id (0067), unique where set. Null for wall holds. */
+  sellerOrderId: text("seller_order_id"),
   amountPaise: integer("amount_paise").notNull(),
   reason: text("reason"),
   status: text("status").notNull().default("held"),

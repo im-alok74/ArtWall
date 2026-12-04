@@ -141,13 +141,20 @@ for (const file of [...files(join(ROOT, "src")), ...files(join(ROOT, "scripts"))
     const { parts, exprs } = readTemplate(src, m.index! + m[0].length);
     const line = src.slice(0, m.index).split("\n").length;
     let text: string;
+    let elidedFragment = false;
     if (tagged) {
       // Drizzle's sql`` builds fragments; only whole statements can be prepared.
       // A nested sql`` fragment (optional where-clause) is checked as absent.
       let n = 0;
       text = parts.reduce(
         (acc, p, k) =>
-          acc + p + (k < exprs.length ? (exprs[k].includes("sql`") ? "" : `$${++n}`) : ""),
+          acc +
+          p +
+          (k < exprs.length
+            ? exprs[k].includes("sql`")
+              ? ((elidedFragment = true), "")
+              : `$${++n}`
+            : ""),
         ""
       );
     } else {
@@ -177,8 +184,16 @@ for (const file of [...files(join(ROOT, "src")), ...files(join(ROOT, "scripts"))
       await client.query("rollback to savepoint s");
       const msg = (e as Error).message;
       // Untyped placeholders are a limit of checking out of context, not drift.
-      if (/could not determine data type of parameter|inconsistent types deduced/.test(msg))
-        warnings.push(`${rel}:${line}: ${msg}`);
+      // So is a statement whose nested sql`` fragment was elided above: the
+      // text that was prepared is not the text that runs. `in (${sql.join(...)})`
+      // becomes `in ()`, which cannot parse however correct the real query is.
+      if (
+        elidedFragment ||
+        /could not determine data type of parameter|inconsistent types deduced/.test(msg)
+      )
+        warnings.push(
+          `${rel}:${line}: ${msg}${elidedFragment ? " (nested sql`` fragment elided — not checkable here)" : ""}`
+        );
       else problems.push(`${rel}:${line}: ${msg}`);
     }
   }
