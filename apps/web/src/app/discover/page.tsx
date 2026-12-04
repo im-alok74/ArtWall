@@ -178,7 +178,7 @@ export default async function DiscoverPage({
                   </div>
                 )}
               </div>
-              <div className="mt-3">
+              <div className="mt-3 wrap-anywhere">
                 <h2 className="text-sm font-medium group-hover:underline">
                   {item.title}
                 </h2>
