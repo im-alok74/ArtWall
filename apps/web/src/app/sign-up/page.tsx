@@ -1,4 +1,8 @@
+import type { Metadata } from "next";
+
 import { AuthPage } from "@/components/auth/auth-page";
+
+export const metadata: Metadata = { title: "Sign up" };
 
 export default async function SignUpPage(props: PageProps<"/sign-up">) {
   // `next` is an alias for `callbackUrl` — see the note in sign-in/page.tsx.
