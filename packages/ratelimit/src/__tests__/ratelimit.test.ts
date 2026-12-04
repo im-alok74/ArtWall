@@ -12,6 +12,7 @@ import {
   type RateLimitStore,
   type StoreHit,
 } from "../index";
+import { hashKey } from "../stores";
 
 /** In-memory fixed-window store, same contract as the real ones. */
 function memoryStore(): RateLimitStore {
@@ -129,5 +130,55 @@ describe("429 helper", () => {
   it("retryIn rounds up to minutes", () => {
     expect(retryIn({ retryAfter: 30 })).toBe("a minute");
     expect(retryIn({ retryAfter: 61 })).toBe("2 minutes");
+  });
+});
+
+/**
+ * The stored key is an HMAC so no raw IP or email sits in `rate_limits` (DPDP),
+ * which only holds while the HMAC key is secret. This function read
+ * BETTER_AUTH_SECRET alone, and the Supabase migration replaced that variable
+ * with SERVER_SECRET in .env.example - so a deployment configured from the
+ * current example fell through to the literal default, which is public in this
+ * repo and lets anyone with read access confirm an IP or email by hashing a
+ * guess.
+ */
+describe("hashKey", () => {
+  const saved = {
+    server: process.env.SERVER_SECRET,
+    legacy: process.env.BETTER_AUTH_SECRET,
+  };
+
+  afterEach(() => {
+    if (saved.server === undefined) delete process.env.SERVER_SECRET;
+    else process.env.SERVER_SECRET = saved.server;
+    if (saved.legacy === undefined) delete process.env.BETTER_AUTH_SECRET;
+    else process.env.BETTER_AUTH_SECRET = saved.legacy;
+  });
+
+  it("keys off SERVER_SECRET", () => {
+    delete process.env.BETTER_AUTH_SECRET;
+    process.env.SERVER_SECRET = "secret-one-32-characters-long!!!!";
+    const first = hashKey("1.2.3.4");
+    process.env.SERVER_SECRET = "secret-two-32-characters-long!!!!";
+    expect(hashKey("1.2.3.4")).not.toBe(first);
+  });
+
+  it("prefers SERVER_SECRET over the legacy BETTER_AUTH_SECRET", () => {
+    process.env.SERVER_SECRET = "secret-one-32-characters-long!!!!";
+    delete process.env.BETTER_AUTH_SECRET;
+    const serverOnly = hashKey("a@b.com");
+    process.env.BETTER_AUTH_SECRET = "a-completely-different-secret!!!!";
+    expect(hashKey("a@b.com")).toBe(serverOnly);
+  });
+
+  it("still honours BETTER_AUTH_SECRET alone, so existing rows keep resolving", () => {
+    delete process.env.SERVER_SECRET;
+    process.env.BETTER_AUTH_SECRET = "l".repeat(32);
+    expect(hashKey("a@b.com")).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("never returns the input", () => {
+    process.env.SERVER_SECRET = "secret-one-32-characters-long!!!!";
+    expect(hashKey("a@b.com")).not.toContain("a@b.com");
   });
 });

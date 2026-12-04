@@ -70,7 +70,7 @@ async function createAuthUser({ email, password, name }) {
   return found.id;
 }
 
-import { resolveSeedTarget } from "./seed-guard.mjs";
+import { assertPurgeAllowed, resolveSeedTarget } from "./seed-guard.mjs";
 
 const PURGE = process.argv.includes("--purge");
 const { url, host } = resolveSeedTarget();
@@ -1395,6 +1395,7 @@ ${ARTWORKS.filter((a) => a.path > 0)
 
 try {
   if (PURGE) {
+    assertPurgeAllowed(host);
     console.log("\nPurging seeded rows...\n");
     await purge();
   } else {
