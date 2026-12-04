@@ -108,6 +108,10 @@ When it arrives, confirm receipt from your orders page to release payment to the
 
 A refund of ${inr(d.amountPaise)} for order ${d.orderNumber} has been issued to your original payment method. Banks usually take 5-7 working days to show it.${SIGN_OFF}`,
   }),
+  "inquiry.message": (d: { name: string; subject: string }) => ({
+    subject: `New message: ${d.subject}`,
+    body: `Hi ${d.name},\n\nYou have a new message in the conversation "${d.subject}". Read and reply from Studio > Contacts.${SIGN_OFF}`,
+  }),
   "system.notice": (d: { subject: string; body: string }) => ({
     subject: d.subject,
     body: `${d.body}${SIGN_OFF}`,
@@ -179,7 +183,8 @@ export async function notify<K extends NotificationKind>(
 export async function notifyUser<K extends NotificationKind>(
   kind: K,
   userId: string,
-  data: (user: { name: string }) => NotificationData<K>
+  data: (user: { name: string }) => NotificationData<K>,
+  dedupeKey?: string
 ): Promise<string | null> {
   try {
     const rows = (await getSql()`select email, name from "user" where id = ${userId} limit 1`) as {
@@ -187,7 +192,7 @@ export async function notifyUser<K extends NotificationKind>(
       name: string;
     }[];
     if (!rows[0]) return null;
-    return notify(kind, { userId, email: rows[0].email }, data({ name: rows[0].name }));
+    return notify(kind, { userId, email: rows[0].email, dedupeKey }, data({ name: rows[0].name }));
   } catch (error) {
     console.error("[physical-wall] Could not notify", kind, error);
     return null;

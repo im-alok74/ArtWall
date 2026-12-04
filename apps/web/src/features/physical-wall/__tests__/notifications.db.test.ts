@@ -27,7 +27,7 @@ afterEach(() => {
   delete process.env.RESEND_API_KEY;
 });
 
-// Sample data for every kind. A Record over NotificationKind, so a 20th kind
+// Sample data for every kind. A Record over NotificationKind, so a new kind
 // without a sample here fails to compile.
 const SAMPLES: { [K in NotificationKind]: Parameters<(typeof TEMPLATES)[K]>[0] } = {
   "waitlist.offer": { name: "Asha", slotLabel: "B3", expiresAt: "2031-01-01T10:00:00Z" },
@@ -42,6 +42,7 @@ const SAMPLES: { [K in NotificationKind]: Parameters<(typeof TEMPLATES)[K]>[0] }
   "identity.rejected": { name: "Asha", note: "Blurry" },
   "ugc.approved": { caption: "Me at the wall" },
   "ugc.removed": { caption: "Me at the wall" },
+  "inquiry.message": { name: "Asha", subject: "Blue Study" },
   "system.notice": { subject: "Account erased", body: "Done." },
   "auth.verify-email": { name: "Asha", url: "https://artwall.in/verify?token=x" },
   "order.confirmed": { name: "Asha", orderNumber: "AW-2031-000001", totalPaise: 1250000 },
@@ -52,9 +53,9 @@ const SAMPLES: { [K in NotificationKind]: Parameters<(typeof TEMPLATES)[K]>[0] }
 };
 
 describe("notification templates (BE-1.34)", () => {
-  it("there are exactly 19 kinds and each renders a non-empty subject and body", () => {
+  it("there are exactly 20 kinds and each renders a non-empty subject and body", () => {
     const kinds = Object.keys(TEMPLATES) as NotificationKind[];
-    expect(kinds).toHaveLength(19);
+    expect(kinds).toHaveLength(20);
     for (const kind of kinds) {
       const { subject, body } = (TEMPLATES[kind] as (d: unknown) => { subject: string; body: string })(SAMPLES[kind]);
       expect(subject.length, kind).toBeGreaterThan(3);
@@ -88,10 +89,10 @@ describe("notification templates (BE-1.34)", () => {
       return new Response("{}", { status: 200 });
     });
 
-    expect(await deliverPendingNotifications(50, ids)).toEqual({ sent: 19, failed: 0, dead: 0, skipped: 0 });
+    expect(await deliverPendingNotifications(50, ids)).toEqual({ sent: 20, failed: 0, dead: 0, skipped: 0 });
     expect(sent.every((m) => m.to[0] === user.email)).toBe(true);
     const rows = await q<{ status: string; kind: string }>(`select status, kind from pw_notifications where id = any($1)`, [ids]);
-    expect(new Set(rows.map((r) => r.kind)).size).toBe(19);
+    expect(new Set(rows.map((r) => r.kind)).size).toBe(20);
     expect(rows.every((r) => r.status === "sent")).toBe(true);
   });
 

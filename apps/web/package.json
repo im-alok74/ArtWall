@@ -12,7 +12,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "db:migrate": "pnpm --filter @artwall/db db:migrate",
-    "db:check": "node --env-file=.env scripts/db-check.mts",
+    "db:check": "node --env-file-if-exists=.env scripts/db-check.mts",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:db": "vitest run --config vitest.db.config.ts",

@@ -1,11 +1,12 @@
 "use server";
 
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, or, sql } from "drizzle-orm";
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { recordDemandSignal } from "@/features/demand/signals";
+import { notifyInquiryMessage } from "@/features/inquiries/notify";
 import { enforcePolicy } from "@/features/orders/rate-limit";
 import {
   attempt,
@@ -138,12 +139,14 @@ export async function createInquiry(
 
     const inquiryId = thread.id;
 
+    const messageId = newId("imsg");
     await db.insert(inquiryMessages).values({
-      id: newId("imsg"),
+      id: messageId,
       inquiryId,
       authorId: sender.id,
       body: input.body,
     });
+    await notifyInquiryMessage(work.ownerId, work.title, messageId);
 
     await attachContact(work.ownerId, sender.id, sender.name, inquiryId);
 
@@ -200,6 +203,7 @@ export async function replyToInquiry(
         id: inquiries.id,
         senderId: inquiries.senderId,
         recipientId: inquiries.recipientId,
+        subject: inquiries.subject,
       })
       .from(inquiries)
       .where(eq(inquiries.id, input.inquiryId))
@@ -211,8 +215,9 @@ export async function replyToInquiry(
       throw new PreconditionError("That conversation is not available.");
     }
 
+    const messageId = newId("imsg");
     await db.insert(inquiryMessages).values({
-      id: newId("imsg"),
+      id: messageId,
       inquiryId: thread.id,
       authorId: me.id,
       body: input.body,
@@ -223,20 +228,22 @@ export async function replyToInquiry(
       .update(inquiries)
       .set({
         lastMessageAt: new Date(),
-        // The owner replying marks the thread replied; the sender writing
-        // again makes it unread for the owner.
+        // A reply makes the thread unread for the other side: the owner's
+        // via senderUnread, the sender's via readAt.
         ...(fromOwner
-          ? { status: "replied", repliedAt: new Date() }
+          ? { status: "replied", repliedAt: new Date(), senderUnread: true }
           : { readAt: null, status: "open" }),
       })
       .where(eq(inquiries.id, thread.id));
+
+    await notifyInquiryMessage(fromOwner ? thread.senderId : thread.recipientId, thread.subject, messageId);
 
     revalidatePath("/studio/contacts");
     return null;
   });
 }
 
-/** Mark a thread read. Only the recipient's reading counts. */
+/** Mark a thread read, on the caller's own side only. */
 export async function markInquiryRead(rawId: string): Promise<Result<null>> {
   return attempt("markInquiryRead", async () => {
     const inquiryId = parseInput(id, rawId);
@@ -245,6 +252,10 @@ export async function markInquiryRead(rawId: string): Promise<Result<null>> {
       .update(inquiries)
       .set({ readAt: new Date() })
       .where(and(eq(inquiries.id, inquiryId), eq(inquiries.recipientId, me.id)));
+    await db
+      .update(inquiries)
+      .set({ senderUnread: false })
+      .where(and(eq(inquiries.id, inquiryId), eq(inquiries.senderId, me.id)));
     revalidatePath("/studio/contacts");
     return null;
   });
@@ -288,6 +299,7 @@ export async function getMyInquiries(): Promise<InquiryThread[]> {
         senderName: userTable.name,
         status: inquiries.status,
         readAt: inquiries.readAt,
+        senderUnread: inquiries.senderUnread,
         lastMessageAt: inquiries.lastMessageAt,
         messageCount: sql<number>`(select count(*) from ${inquiryMessages} where ${inquiryMessages.inquiryId} = ${inquiries.id})`,
       })
@@ -330,7 +342,7 @@ export async function getMyInquiries(): Promise<InquiryThread[]> {
           : (ownerNames.get(row.recipientId) ?? "The owner"),
         incoming,
         status: row.status,
-        unread: incoming && row.readAt === null,
+        unread: incoming ? row.readAt === null : row.senderUnread,
         lastMessageAt: row.lastMessageAt,
         messageCount: Number(row.messageCount),
       };
@@ -383,14 +395,19 @@ export async function getInquiryThread(rawId: string): Promise<InquiryMessageVie
   });
 }
 
-/** Count for the inbox badge: threads addressed to me and not yet read. */
+/** Count for the inbox badge: my threads, either side, with something unread. */
 export async function getUnreadInquiryCount(): Promise<number> {
   return readSafely("getUnreadInquiryCount", 0, async () => {
     const me = await requireUser();
     const [row] = await db
       .select({ count: sql<number>`count(*)` })
       .from(inquiries)
-      .where(and(eq(inquiries.recipientId, me.id), isNull(inquiries.readAt)));
+      .where(
+        or(
+          and(eq(inquiries.recipientId, me.id), isNull(inquiries.readAt)),
+          and(eq(inquiries.senderId, me.id), eq(inquiries.senderUnread, true))
+        )
+      );
     return Number(row?.count ?? 0);
   });
 }
