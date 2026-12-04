@@ -260,10 +260,30 @@
 >
 > ---
 >
+> ## In flight: PR #4 (not mine, opened 2026-12-04 by `im-alok74`)
+>
+> `fix/user-side-bugs-and-hardening` — CI fully green, mergeable. It is large
+> and touches **`apps/web/src/app/artwork/[id]/page.tsx`**, the page behind the
+> 500s above, plus sign-in return paths, password reset, the offers page,
+> checkout resume, and artwork edit/delete. It also raises `ws` to >=8.23.0 and
+> adds a Docker dev setup. No migrations.
+>
+> Two things to know:
+> - **It may already fix, or may be implicated in, the 500s.** Check it against
+>   the runtime logs before debugging `main` in isolation.
+> - **Its author flags two deployment prerequisites**: the deployment must have
+>   `SERVER_SECRET` (or legacy `BETTER_AUTH_SECRET`) set, or wallet linking now
+>   refuses rather than falling back to a built-in default; and Supabase Auth's
+>   redirect allow-list must permit `/api/auth/callback` with a `?next=` query.
+>   Read its description before merging.
+> - It also edits `HANDOFF.md` (one bullet in the historical block), so whichever
+>   of #4 / #5 merges second needs a rebase.
+>
 > ## Open items, highest priority first
 >
 > 1. 🔴 **The `/artists` and `/artwork/*` 500s.** Start with Vercel runtime
->    logs; see the top of this file for what is already ruled out.
+>    logs; see the top of this file for what is already ruled out. Check PR #4
+>    first — it touches the artwork page.
 > 2. **Vercel CI check is red: "Authorization required to deploy."** A
 >    Vercel↔GitHub app authorization on the stackfox org — **not fixable from
 >    the repo.** Production deploys from the laptop via `vercel --prod`, so
