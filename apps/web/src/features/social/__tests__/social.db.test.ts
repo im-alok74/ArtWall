@@ -93,6 +93,54 @@ describe("comments", () => {
       ])
     ).rejects.toThrow(/artwork_comments_body_len/);
   });
+
+  it("refuses a reply whose parent lives on a different artwork (0088)", async () => {
+    const owner = (await makeUser()).id;
+    const author = (await makeUser()).id;
+    const here = await makeArtwork(owner);
+    const elsewhere = await makeArtwork(owner);
+
+    const parent = tid("cmt");
+    await q(
+      `insert into artwork_comments (id, artwork_id, user_id, body) values ($1, $2, $3, 'parent')`,
+      [parent, elsewhere, author]
+    );
+
+    // postComment() checks this, but it is the only thing that did: a
+    // concurrent insert, a backfill or any future write path could land a
+    // reply here. listComments nests on parentId, so such a row has no parent
+    // in either artwork's list and vanishes from both threads while still
+    // being counted.
+    await expect(
+      q(
+        `insert into artwork_comments (id, artwork_id, user_id, parent_id, body)
+         values ($1, $2, $3, $4, 'reply')`,
+        [tid("cmt"), here, author, parent]
+      )
+    ).rejects.toThrow(/artwork_comments_parent_same_artwork/);
+  });
+
+  it("still takes replies with it on a hard delete of the parent", async () => {
+    const owner = (await makeUser()).id;
+    const artwork = await makeArtwork(owner);
+
+    const parent = tid("cmt");
+    const reply = tid("cmt");
+    await q(
+      `insert into artwork_comments (id, artwork_id, user_id, body) values ($1, $2, $3, 'parent')`,
+      [parent, artwork, owner]
+    );
+    await q(
+      `insert into artwork_comments (id, artwork_id, user_id, parent_id, body)
+       values ($1, $2, $3, $4, 'reply')`,
+      [reply, artwork, owner, parent]
+    );
+
+    // 0088 swapped the single-column parent FK for a composite one; the
+    // cascade has to survive that swap.
+    await q(`delete from artwork_comments where id = $1`, [parent]);
+    expect(await q(`select id from artwork_comments where id = $1`, [reply])).toHaveLength(0);
+  });
 });
 
 describe("follows", () => {
