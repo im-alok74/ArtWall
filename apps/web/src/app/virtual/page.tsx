@@ -13,7 +13,7 @@ export default async function VirtualIndexPage() {
   const buildings = await listVirtualBuildings();
 
   return (
-    <main className="mx-auto max-w-4xl px-6 pt-28 pb-16">
+    <main className="mx-auto max-w-4xl px-6 pt-10 pb-16">
       <p className="text-ink-muted text-label tracking-wider uppercase">Virtual Wall</p>
       <h1 className="text-display font-heading mt-3">Walk the building</h1>
 

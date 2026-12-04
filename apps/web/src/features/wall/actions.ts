@@ -18,6 +18,7 @@ import {
   fetchModerationVerdict,
   IMAGE_UPLOAD_FORMATS,
   isOwnAsset,
+  isUrlOfAsset,
   type UploadSignature,
 } from "@/lib/cloudinary";
 import { DatabaseNotConfiguredError } from "@/lib/db";
@@ -147,7 +148,7 @@ export async function publishToWall(
   }
 
   // The image must genuinely be ours.
-  if (!isOwnAsset(data.artworkUrl, WALL_UPLOAD_FOLDER)) {
+  if (!isOwnAsset(data.artworkUrl, WALL_UPLOAD_FOLDER) || !isUrlOfAsset(data.artworkUrl, data.artworkPublicId)) {
     console.warn("[wall] Rejected a foreign artwork URL");
     return {
       status: "error",
@@ -156,7 +157,7 @@ export async function publishToWall(
   }
 
   const hasSelfie = Boolean(data.selfieUrl && data.selfiePublicId);
-  if (hasSelfie && !isOwnAsset(data.selfieUrl!, WALL_UPLOAD_FOLDER)) {
+  if (hasSelfie && (!isOwnAsset(data.selfieUrl!, WALL_UPLOAD_FOLDER) || !isUrlOfAsset(data.selfieUrl!, data.selfiePublicId!))) {
     console.warn("[wall] Rejected a foreign selfie URL");
     return {
       status: "error",

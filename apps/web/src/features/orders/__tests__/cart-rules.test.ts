@@ -23,6 +23,7 @@ describe("cart staleness (classifyCartRow)", () => {
     expect(classifyCartRow(row({ sellerPublished: false }), "buyer")).toBe("seller_unpublished");
     expect(classifyCartRow(row({ pricePaise: null }), "buyer")).toBe("unpriced");
     expect(classifyCartRow(row({ pricePaise: 0 }), "buyer")).toBe("unpriced");
+    expect(classifyCartRow(row({ exhibitionLocked: true }), "buyer")).toBe("on_exhibition");
   });
 
   it("you cannot buy your own work", () => {

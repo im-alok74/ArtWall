@@ -116,8 +116,15 @@ describe("Razorpay webhook replay window (SEC-2.14)", () => {
     expect(settle).toHaveBeenCalledTimes(1);
   });
 
+  it("accepts Razorpay's late retry, which keeps the original created_at", async () => {
+    const body = captured({}, { created_at: Math.floor(Date.now() / 1000) - 20 * 3600 });
+    const res = await post(body, { "x-razorpay-signature": sign(body), "x-razorpay-event-id": "evt_retry" });
+    expect(res.status).toBe(200);
+    expect(settle).toHaveBeenCalledTimes(1);
+  });
+
   it("rejects a validly-signed payload whose created_at is far in the past (replay)", async () => {
-    const body = captured({}, { created_at: Math.floor(Date.now() / 1000) - 3600 });
+    const body = captured({}, { created_at: Math.floor(Date.now() / 1000) - 3 * 86_400 });
     const res = await post(body, { "x-razorpay-signature": sign(body), "x-razorpay-event-id": "evt_old" });
     expect(res.status).toBe(401);
     expect(settle).not.toHaveBeenCalled();

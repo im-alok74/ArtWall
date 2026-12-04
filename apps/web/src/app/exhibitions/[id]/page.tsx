@@ -43,7 +43,7 @@ export default async function ExhibitionPage({
   if (!exh) notFound();
 
   return (
-    <main className="mx-auto max-w-5xl px-6 pt-28 pb-16">
+    <main className="mx-auto max-w-5xl px-6 pt-10 pb-16">
       <p className="text-ink-muted text-label tracking-wider uppercase">
         Exhibition · {exh.artistName}
       </p>

@@ -26,7 +26,7 @@ export const metadata: Metadata = {
 export default function AboutPage() {
   return (
     <>
-      <section className="pt-32 pb-16 sm:pt-40 sm:pb-20 lg:pt-48 lg:pb-24">
+      <section className="pt-14 pb-16 sm:pt-22 sm:pb-20 lg:pt-30 lg:pb-24">
         <div className="max-w-page mx-auto px-5 sm:px-8 lg:px-16">
           <Eyebrow>About</Eyebrow>
           <h1 className="font-heading text-display mt-8 max-w-[18ch] text-balance">

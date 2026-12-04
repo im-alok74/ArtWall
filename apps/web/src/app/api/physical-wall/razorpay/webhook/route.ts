@@ -4,6 +4,7 @@ import { features } from "@/config/site";
 import { alertAdmins } from "@/features/physical-wall/notifications";
 import { settleFromWebhook } from "@/features/physical-wall/settlement";
 import { validateRazorpayConfig, verifyWebhookSignature } from "@/features/physical-wall/razorpay";
+import { expireCatalog } from "@/lib/catalog-cache";
 import { getSql } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
@@ -58,13 +59,15 @@ export async function GET() {
  *    settle (the event/payment id dedup only catches a SECOND delivery of an
  *    event we already recorded, not a first-looking delivery of an old,
  *    previously-unprocessed one). Razorpay's own payload carries a top-level
- *    unix `created_at`; requests outside a tight window of "now" are rejected
- *    before touching the database.
+ *    unix `created_at`; requests outside the window below are rejected before
+ *    touching the database. The window must outlast Razorpay's retries (24h, and
+ *    a retry keeps the original `created_at`), or one failed delivery is lost.
  *  - **Always 200 on a handled event.** A non-2xx makes Razorpay retry, which
  *    is right for a transient failure and wrong for "we already have this" or
  *    "this event isn't one we care about".
  */
-const WEBHOOK_REPLAY_WINDOW_SECONDS = 5 * 60;
+const WEBHOOK_MAX_AGE_SECONDS = 48 * 60 * 60;
+const WEBHOOK_CLOCK_SKEW_SECONDS = 5 * 60;
 
 export async function POST(request: Request) {
   // Two products share this URL (Razorpay allows one per secret): wall
@@ -103,13 +106,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "unparseable body" }, { status: 400 });
   }
 
-  // SEC-2.14: reject a signed payload whose own `created_at` is not within a
-  // tight window of now, in either direction. Caught *after* signature
+  // SEC-2.14: reject a signed payload whose own `created_at` is too old or in
+  // the future. Caught *after* signature
   // verification (so a forged/garbage timestamp from a non-Razorpay sender
   // never reaches this check) and before any booking lookup or settlement.
   if (typeof event.created_at === "number") {
-    const ageSeconds = Math.abs(Date.now() / 1000 - event.created_at);
-    if (ageSeconds > WEBHOOK_REPLAY_WINDOW_SECONDS) {
+    const ageSeconds = Date.now() / 1000 - event.created_at;
+    if (ageSeconds > WEBHOOK_MAX_AGE_SECONDS || ageSeconds < -WEBHOOK_CLOCK_SKEW_SECONDS) {
       console.warn("[physical-wall] Rejected a Razorpay webhook outside the replay window", {
         createdAt: event.created_at,
         ageSeconds,
@@ -126,6 +129,8 @@ export async function POST(request: Request) {
     if (!features.marketplaceCheckout) return NextResponse.json({ error: "Not found" }, { status: 404 });
     const { handleMarketplaceEvent } = await import("@/features/orders/webhook");
     const outcome = await handleMarketplaceEvent(event, request.headers.get("x-razorpay-event-id"));
+    // A payment sells or releases works; don't leave "Buy now" cached on them.
+    if (outcome.http === 200) expireCatalog();
     return NextResponse.json(outcome.body, { status: outcome.http });
   }
   if (!features.physicalWall) return NextResponse.json({ error: "Not found" }, { status: 404 });

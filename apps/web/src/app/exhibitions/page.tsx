@@ -40,7 +40,7 @@ export default async function ExhibitionsPage() {
   const exhibitions = await load();
 
   return (
-    <main className="max-w-page mx-auto px-5 pt-32 pb-20 sm:px-8 sm:pt-40 lg:px-16">
+    <main className="max-w-page mx-auto px-5 pt-14 pb-20 sm:px-8 sm:pt-22 lg:px-16">
       <p className="text-muted-foreground text-eyebrow">Exhibitions</p>
       <h1 className="font-heading text-display mt-6 max-w-[20ch] text-balance">
         Shows on ArtWall.

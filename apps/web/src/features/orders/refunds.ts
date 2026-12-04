@@ -196,6 +196,12 @@ export async function markRefundProcessed(refundId: string, providerRefundId: st
 
 /** The retry sweep behind /api/cron/refunds, for marketplace refunds. */
 export async function processOpenOrderRefunds(limit = 20, until = Infinity) {
+  // Out of attempts and stale: surface as failed so a human sees it.
+  await pool.query(
+    `update order_refunds set status = 'failed', last_error = coalesce(last_error, 'gave up while processing'), updated_at = now()
+     where status = 'processing' and attempts >= $1 and updated_at < now() - $2::interval`,
+    [MAX_ATTEMPTS, STALE]
+  );
   const { rows } = await pool.query<{ id: string }>(
     `select id from order_refunds
      where payment_id is not null and attempts < $1

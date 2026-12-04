@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 
 export default function AdminPage() {
   return (
-    <section className="mx-auto max-w-xl px-5 pt-32 pb-20 sm:px-8 sm:pt-40">
+    <section className="mx-auto max-w-xl px-5 pt-14 pb-20 sm:px-8 sm:pt-22">
       <SectionHeading
         eyebrow="Admin"
         title="Take a tile down."

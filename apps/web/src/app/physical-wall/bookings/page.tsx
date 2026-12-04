@@ -75,7 +75,7 @@ export default async function MyBookingsPage() {
   ]);
 
   return (
-    <main className="mx-auto max-w-3xl px-5 pt-24 pb-24 sm:px-8 sm:pt-32">
+    <main className="mx-auto max-w-3xl px-5 pt-6 pb-24 sm:px-8 sm:pt-14">
       <p className="text-signal text-eyebrow">Ric Platter</p>
       <h1 className="font-heading text-display mt-4">Your bookings</h1>
       <p className="text-ink-muted mt-4 text-sm leading-6">

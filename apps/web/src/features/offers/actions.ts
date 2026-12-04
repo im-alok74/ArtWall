@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql, lte } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "@/lib/db/index";
@@ -149,6 +149,21 @@ export async function makeOffer(input: {
         `Offers must be at least 50% of the asking price (₹${Math.round(floor / 100).toLocaleString("en-IN")}).`
       );
     }
+
+    // Retire a lapsed offer the sweep has not reached: the unique index (0088)
+    // allows one pending opening offer per buyer per work.
+    await db
+      .update(artworkOffers)
+      .set({ status: "expired" })
+      .where(
+        and(
+          eq(artworkOffers.artworkId, parsed.artworkId),
+          eq(artworkOffers.buyerId, buyerId),
+          eq(artworkOffers.round, 0),
+          eq(artworkOffers.status, "pending"),
+          lte(artworkOffers.expiresAt, new Date())
+        )
+      );
 
     // One live negotiation per buyer per work: a second opening offer while
     // the first is still pending is a retry, not a new conversation.

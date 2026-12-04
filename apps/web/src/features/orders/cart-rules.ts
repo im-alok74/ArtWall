@@ -15,6 +15,7 @@ export type CartIssue =
   | "reserved"
   | "unavailable"
   | "unpublished"
+  | "on_exhibition"
   | "seller_unpublished"
   | "unpriced";
 
@@ -28,6 +29,8 @@ export interface CartRow {
     isPublic: boolean;
     sellerPublished: boolean;
     pricePaise: number | null;
+    /** On (or headed to) an exhibition and demand has not unlocked a sale. */
+    exhibitionLocked?: boolean;
   };
 }
 
@@ -38,9 +41,14 @@ export const ISSUE_MESSAGES: Record<CartIssue, string> = {
   reserved: "Another buyer is checking out with this work right now.",
   unavailable: "No longer for sale.",
   unpublished: "No longer listed.",
+  on_exhibition: "This work is on exhibition and not for sale.",
   seller_unpublished: "The artist's profile is not public right now.",
   unpriced: "This work has no price.",
 };
+
+/** SQL form of `exhibitionLocked` (Bible §14/§42) for an artworks row aliased `a`. */
+export const EXHIBITION_LOCKED_SQL = `(a.exhibition_status in ('scheduled', 'on_display')
+  and not exists (select 1 from demand_aggregates d where d.artwork_id = a.id and d.threshold_crossed_at is not null))`;
 
 /** The first reason this line cannot be bought, or null when it can. */
 export function classifyCartRow(row: CartRow, buyerId: string): CartIssue | null {
@@ -51,6 +59,7 @@ export function classifyCartRow(row: CartRow, buyerId: string): CartIssue | null
   if (a.status === "reserved") return "reserved";
   if (a.status !== "available") return "unavailable";
   if (!a.isPublic) return "unpublished";
+  if (a.exhibitionLocked) return "on_exhibition";
   if (!a.sellerPublished) return "seller_unpublished";
   if (a.pricePaise === null || !Number.isSafeInteger(a.pricePaise) || a.pricePaise <= 0) return "unpriced";
   return null;

@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 
 export default function CertificatePage() {
   return (
-    <section className="max-w-page mx-auto px-5 pt-32 pb-20 sm:px-8 sm:pt-40 lg:px-16 lg:pt-48">
+    <section className="max-w-page mx-auto px-5 pt-14 pb-20 sm:px-8 sm:pt-22 lg:px-16 lg:pt-30">
       {/* `as="h1"`, top of the page; it used to render an h2. */}
       <SectionHeading
         as="h1"

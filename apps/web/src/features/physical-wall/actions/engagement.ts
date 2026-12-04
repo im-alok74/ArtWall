@@ -94,6 +94,9 @@ export async function shareArtwork(
       formData
     );
 
+    const limit = await limitRequest("pw-share", { limit: 20, windowMs: 60 * 1000 });
+    if (!limit.ok) return fail("Easy — give it a moment.");
+
     await recordAudit({
       actor,
       action: "artwork.shared",

@@ -9,7 +9,7 @@ import Link from "next/link";
  */
 export default function NotFound() {
   return (
-    <section className="mx-auto flex max-w-2xl flex-col items-center gap-6 px-5 pt-32 pb-20 text-center sm:pt-40">
+    <section className="mx-auto flex max-w-2xl flex-col items-center gap-6 px-5 pt-14 pb-20 text-center sm:pt-22">
       <p className="text-ember text-label tracking-[0.18em] uppercase">404</p>
       <h1 className="font-heading text-h1 tracking-tight text-balance">
         Nothing hangs here yet.

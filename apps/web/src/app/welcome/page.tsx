@@ -27,7 +27,7 @@ export default async function WelcomePage() {
   if (persona) redirect(destinationFor(persona));
 
   return (
-    <main className="mx-auto flex max-w-2xl flex-col gap-8 px-5 pt-24 pb-24 sm:px-8 sm:pt-32">
+    <main className="mx-auto flex max-w-2xl flex-col gap-8 px-5 pt-6 pb-24 sm:px-8 sm:pt-14">
       <div>
         <h1 className="font-heading text-display">What brings you to ArtWall?</h1>
         <p className="text-ink-muted mt-3 text-sm leading-6">

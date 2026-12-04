@@ -32,7 +32,7 @@ export default async function PerkCounterPage({
   const result = await previewPerk(token);
 
   return (
-    <main className="mx-auto max-w-md px-5 pt-24 pb-24 sm:px-8 sm:pt-32">
+    <main className="mx-auto max-w-md px-5 pt-6 pb-24 sm:px-8 sm:pt-14">
       <p className="text-signal text-eyebrow">Ric Platter counter</p>
 
       <div className="mt-6">

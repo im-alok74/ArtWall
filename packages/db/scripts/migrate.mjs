@@ -23,6 +23,11 @@ if (!process.env.DATABASE_URL) {
 // Plain TCP (pg), so the same script migrates Neon and a CI Postgres container.
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 
+// One runner at a time: two concurrent deploys must not apply the same file.
+// Session lock, so it needs a direct connection; pool.end() releases it.
+const lock = await pool.connect();
+await lock.query("select pg_advisory_lock(hashtext('artwall:migrate'))");
+
 await pool.query(`
   create table if not exists _migrations (
     name       text primary key,
@@ -66,6 +71,7 @@ for (const file of files) {
   }
 }
 
+lock.release();
 await pool.end();
 
 console.log(

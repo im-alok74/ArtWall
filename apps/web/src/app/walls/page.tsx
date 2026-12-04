@@ -50,7 +50,7 @@ export default async function WallsPage({ searchParams }: PageProps<"/walls">) {
   const filtered = Boolean(city || venueType || maxRupees);
 
   return (
-    <main className="mx-auto max-w-5xl px-5 pt-28 pb-16 sm:px-8">
+    <main className="mx-auto max-w-5xl px-5 pt-10 pb-16 sm:px-8">
       <p className="text-ink-muted text-label tracking-wider uppercase">
         Physical walls
       </p>

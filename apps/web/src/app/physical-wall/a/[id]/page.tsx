@@ -78,7 +78,7 @@ export default async function ArtworkPage({
   };
 
   return (
-    <main className="pt-20">
+    <main>
       <JsonLd data={jsonLd} />
 
       <article className="mx-auto max-w-5xl px-5 py-12 sm:px-8 md:py-16">

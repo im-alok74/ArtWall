@@ -54,6 +54,18 @@ async function requireActor(): Promise<string> {
   return actor.id;
 }
 
+/** Likes, saves and comments only land on work the actor can see: public, or their own. */
+async function requireVisibleArtwork(artworkId: string, userId: string): Promise<void> {
+  const [art] = await db
+    .select({ isPublic: artworks.isPublic, ownerId: artworks.userId })
+    .from(artworks)
+    .where(eq(artworks.id, artworkId))
+    .limit(1);
+  if (!art || (!art.isPublic && art.ownerId !== userId)) {
+    throw new PreconditionError("That artwork is not available.");
+  }
+}
+
 /**
  * A like is an upsert, not an insert.
  *
@@ -65,6 +77,7 @@ export async function likeArtwork(artworkId: string): Promise<Result<{ liked: bo
     const input = parseInput(id, artworkId);
     const userId = await requireActor();
     await enforcePolicy("social-action", userId);
+    await requireVisibleArtwork(input, userId);
 
     await db
       .insert(artworkLikes)
@@ -109,6 +122,7 @@ export async function postComment(input: {
     // Bible rule 38. Checked BEFORE any database read: an unauthenticated or
     // over-limit caller must not get to probe for which comment ids exist.
     await enforcePolicy("comment", userId);
+    await requireVisibleArtwork(artworkId, userId);
 
     if (parentId) {
       const [parent] = await db
@@ -223,6 +237,7 @@ export async function saveArtwork(artworkId: string): Promise<Result<{ saved: bo
     const input = parseInput(id, artworkId);
     const userId = await requireActor();
     await enforcePolicy("social-action", userId);
+    await requireVisibleArtwork(input, userId);
 
     await db
       .insert(artworkSaves)
@@ -347,12 +362,15 @@ export async function listComments(artworkId: string): Promise<CommentView[]> {
       .leftJoin(user, eq(user.id, artworkComments.userId))
       .leftJoin(artistProfiles, eq(artistProfiles.userId, artworkComments.userId))
       .where(eq(artworkComments.artworkId, input))
-      .orderBy(artworkComments.createdAt)
+      .orderBy(desc(artworkComments.createdAt))
       .limit(200);
+    rows.reverse(); // newest 200, displayed oldest first
+    const shown = new Set(rows.map((row) => row.id));
 
     return rows.map((row) => ({
       id: row.id,
-      parentId: row.parentId,
+      // A reply whose parent fell outside the window shows as a top-level comment.
+      parentId: row.parentId && shown.has(row.parentId) ? row.parentId : null,
       // A deleted comment's text is never sent to the browser.
       body: row.deletedAt ? "" : row.body,
       createdAt: row.createdAt,

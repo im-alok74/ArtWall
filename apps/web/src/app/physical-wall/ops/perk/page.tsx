@@ -33,7 +33,7 @@ export default async function PerkEntryPage() {
   }
 
   return (
-    <main className="mx-auto max-w-md px-5 pt-24 pb-24 sm:px-8 sm:pt-32">
+    <main className="mx-auto max-w-md px-5 pt-6 pb-24 sm:px-8 sm:pt-14">
       <p className="text-signal text-eyebrow">Ric Platter counter</p>
       <h1 className="font-heading text-display mt-3">Enter a code</h1>
       <p className="text-ink-muted mt-4 text-sm leading-6">

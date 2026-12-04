@@ -206,7 +206,10 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
               user={user}
             />
           )}
-          <main id="main" className="flex-1">
+          <main
+            id="main"
+            className={isAdminShell ? "flex-1" : "flex-1 pt-(--header-h)"}
+          >
             {children}
           </main>
           {!isAdminShell && <SiteFooter />}
