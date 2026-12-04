@@ -1,4 +1,8 @@
+import type { Metadata } from "next";
+
 import { AuthPage } from "@/components/auth/auth-page";
+
+export const metadata: Metadata = { title: "Sign in" };
 
 export default async function SignInPage(props: PageProps<"/sign-in">) {
   // `next` is an alias for `callbackUrl`: the marketplace's auth gates link

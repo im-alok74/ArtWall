@@ -41,7 +41,7 @@ export function ArtworkTile({
           <NoImage />
         )}
       </div>
-      <div className="mt-3">
+      <div className="mt-3 wrap-anywhere">
         <h3 className="text-sm font-medium group-hover:underline">{item.title}</h3>
         <p className="text-muted-foreground text-xs">{item.artistName}</p>
         <div className="mt-1 flex items-center gap-2 text-xs">

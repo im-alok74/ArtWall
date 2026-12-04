@@ -14,7 +14,7 @@ export default async function OrdersPage() {
   const buyer = await requireBuyerPage("/orders");
   const orders = await getBuyerOrders(buyer.id);
   return (
-    <main className="mx-auto max-w-3xl px-6 py-12">
+    <div className="mx-auto max-w-3xl px-6 py-12">
       <h1 className="font-heading text-display">Your orders</h1>
       <p className="mt-2 text-sm">
         <Link href="/offers" className="underline">
@@ -41,6 +41,6 @@ export default async function OrdersPage() {
           ))}
         </ul>
       )}
-    </main>
+    </div>
   );
 }

@@ -52,10 +52,10 @@ export default async function TagPage({
       },
     }[result.reason];
     return (
-      <main className="mx-auto max-w-lg px-6 py-24 text-center">
+      <div className="mx-auto max-w-lg px-6 py-24 text-center">
         <h1 className="text-display font-heading">{copy.heading}</h1>
         <p className="text-ink-muted mt-4">{copy.body}</p>
-      </main>
+      </div>
     );
   }
 
@@ -64,19 +64,19 @@ export default async function TagPage({
     // private/unpublished work — the response must not let a scanner tell
     // the two apart, since that would reveal that a private artwork exists.
     return (
-      <main className="mx-auto max-w-lg px-6 py-24 text-center">
+      <div className="mx-auto max-w-lg px-6 py-24 text-center">
         <h1 className="text-display font-heading">Tag scanned</h1>
         <p className="text-ink-muted mt-4">
           No public artwork is linked to this ArtTag right now.
         </p>
-      </main>
+      </div>
     );
   }
 
   const { artwork } = result;
 
   return (
-    <main className="mx-auto max-w-lg px-6 py-16">
+    <div className="mx-auto max-w-lg px-6 py-16">
       {artwork.imageUrl && (
         <div className="relative aspect-[4/3] overflow-hidden rounded-lg bg-neutral-100">
           <Image
@@ -112,6 +112,6 @@ export default async function TagPage({
           </div>
         )}
       </dl>
-    </main>
+    </div>
   );
 }

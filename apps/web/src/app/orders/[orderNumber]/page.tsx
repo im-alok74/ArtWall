@@ -31,7 +31,7 @@ export default async function OrderPage({ params }: { params: Promise<{ orderNum
   if (!order) notFound();
 
   return (
-    <main className="mx-auto max-w-3xl px-6 py-12">
+    <div className="mx-auto max-w-3xl px-6 py-12">
       <p className="text-ink-muted text-sm">
         <Link href="/orders" className="underline">
           All orders
@@ -125,6 +125,6 @@ export default async function OrderPage({ params }: { params: Promise<{ orderNum
           ))}
         </ol>
       </section>
-    </main>
+    </div>
   );
 }

@@ -102,9 +102,9 @@ export default async function FeedbackPage({
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <main className="mx-auto max-w-xl px-5 pt-6 pb-24 sm:px-8 sm:pt-14">
+    <div className="mx-auto max-w-xl px-5 pt-6 pb-24 sm:px-8 sm:pt-14">
       {children}
-    </main>
+    </div>
   );
 }
 

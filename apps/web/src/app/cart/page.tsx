@@ -15,7 +15,7 @@ export default async function CartPage() {
   const cart = await loadCart(buyer.id);
 
   return (
-    <main className="mx-auto max-w-4xl px-6 py-12">
+    <div className="mx-auto max-w-4xl px-6 py-12">
       <h1 className="font-heading text-display">Your cart</h1>
       {cart.lines.length === 0 ? (
         <p className="text-ink-muted mt-6">
@@ -101,6 +101,6 @@ export default async function CartPage() {
           </div>
         </>
       )}
-    </main>
+    </div>
   );
 }

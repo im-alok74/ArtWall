@@ -165,16 +165,16 @@ export default async function ArtworkDetailPage({
     // Split view (ref: verisart.com artwork page): the image is pinned to the
     // viewport and only the detail column scrolls, so the work stays visible
     // while reading provenance. Below lg it collapses to one normal column.
-    <main className="lg:h-[calc(100dvh-var(--header-h))] lg:overflow-hidden">
-      <div className="mx-auto grid grid-cols-[minmax(0,1fr)] max-w-7xl gap-10 px-6 py-12 lg:h-full lg:grid-cols-[minmax(0,1fr)_minmax(0,34rem)] lg:gap-0 lg:px-0 lg:py-0">
+    <div className="wrap-break-word">
+      <div className="mx-auto grid grid-cols-[minmax(0,1fr)] max-w-7xl gap-10 px-6 py-12 lg:h-[calc(100dvh-var(--header-h))] lg:overflow-hidden lg:grid-cols-[minmax(0,1fr)_minmax(0,34rem)] lg:gap-0 lg:px-0 lg:py-0">
         <div className="bg-band/40 lg:flex lg:h-full lg:items-center lg:justify-center lg:p-10">
           <ArtworkViewer images={images} title={artwork.title} />
         </div>
 
         <div className="lg:h-full lg:overflow-y-auto lg:px-10 lg:py-12">
           <div className="flex items-start justify-between gap-4">
-            <p className="text-ink-muted flex items-center gap-1.5 text-sm">
-              <Link href={`/artist/${artwork.artistHandle}`} className="hover:underline">
+            <p className="text-ink-muted flex min-w-0 items-center gap-1.5 text-sm">
+              <Link href={`/artist/${artwork.artistHandle}`} className="min-w-0 hover:underline">
                 {artwork.artistName}
               </Link>
               {artistVerified && (
@@ -274,7 +274,7 @@ export default async function ArtworkDetailPage({
                   className="rounded-full"
                 />
               )}
-              <div>
+              <div className="min-w-0">
                 <p className="text-sm font-medium">{artwork.artistName}</p>
                 <Link
                   href={`/artist/${artwork.artistHandle}`}
@@ -507,6 +507,6 @@ export default async function ArtworkDetailPage({
               : undefined,
         }}
       />
-    </main>
+    </div>
   );
 }

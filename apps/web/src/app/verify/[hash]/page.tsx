@@ -99,7 +99,7 @@ export default async function VerifyPage({
   }
 
   return (
-    <main className="mx-auto max-w-2xl px-6 py-16">
+    <div className="mx-auto max-w-2xl px-6 py-16">
       <p
         data-testid="cert-status"
         className={`flex items-center gap-2 text-sm ${text}`}
@@ -274,6 +274,6 @@ export default async function VerifyPage({
           dateCreated: cert.year?.toString(),
         }}
       />
-    </main>
+    </div>
   );
 }

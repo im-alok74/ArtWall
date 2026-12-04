@@ -33,7 +33,7 @@ export default async function PublicCollectionPage({ params }: { params: Promise
   const curator = isCurator ? await getCuratorAttribution(collection.ownerId) : null;
 
   return (
-    <main className="mx-auto max-w-5xl px-6 py-16">
+    <div className="mx-auto max-w-5xl px-6 py-16">
       <p className="text-ink-muted text-eyebrow">
         {isCurator ? "Curated collection" : isArtist ? "Artist series" : "Collection"}
         {collection.isFeatured ? " · Featured" : ""}
@@ -129,6 +129,6 @@ export default async function PublicCollectionPage({ params }: { params: Promise
           description: collection.thesis ?? collection.description ?? undefined,
         }}
       />
-    </main>
+    </div>
   );
 }

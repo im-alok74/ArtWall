@@ -79,7 +79,7 @@ export default async function PhysicalWallPage() {
   const liveCount = slots.filter((slot) => slot.state === "live").length;
 
   return (
-    <main className="bg-background">
+    <div className="bg-background">
       {/* ── Hero ─────────────────────────────────────────────────────── */}
       <section className="pt-14 pb-16 sm:pt-22 sm:pb-20 lg:pt-30 lg:pb-24">
         <Container>
@@ -458,6 +458,6 @@ export default async function PhysicalWallPage() {
           </div>
         </div>
       </Section>
-    </main>
+    </div>
   );
 }

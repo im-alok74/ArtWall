@@ -47,14 +47,15 @@ export function buildCsp({ nonce, isDev = false }: CspOptions): string {
 
 /**
  * Stricter candidate shipped as Content-Security-Policy-Report-Only: drops style
- * 'unsafe-inline' (nonce'd styles only) and adds upgrade-insecure-requests.
+ * 'unsafe-inline' (nonce'd styles only). No upgrade-insecure-requests: browsers
+ * ignore it in a report-only policy and log a console error on every page.
  * Violations only show in the browser console until a `report-to` collector exists.
  */
 export function buildCspReportOnly({ nonce, isDev = false }: CspOptions): string {
   return `${buildCsp({ nonce, isDev }).replace(
     "style-src 'self' 'unsafe-inline'",
     `style-src 'self' 'nonce-${nonce}'`
-  )} upgrade-insecure-requests;`;
+  )}`;
 }
 
 /** Static headers for every response (next.config headers()). */

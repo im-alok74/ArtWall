@@ -192,7 +192,7 @@ export async function MarketplaceHome({ signedIn }: { signedIn: boolean }) {
 function Band({ children }: { children: React.ReactNode }) {
   return (
     <section className="border-border border-t py-16 lg:py-20">
-      <div className="max-w-page mx-auto grid gap-12 px-5 sm:px-8 lg:grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)] lg:gap-16 lg:px-16">
+      <div className="max-w-page mx-auto grid grid-cols-1 gap-12 px-5 sm:px-8 lg:grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)] lg:gap-16 lg:px-16">
         {children}
       </div>
     </section>
@@ -240,7 +240,7 @@ function Wide({
           {empty ?? "Nothing to show yet."}
         </p>
       ) : (
-        <div className="mt-8 grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
           {items.map((item, i) => (
             <div key={item.id}>
               <ArtworkTile

@@ -96,7 +96,7 @@ export default async function ArtistProfilePage({
   const canonicalUrl = `${siteConfig.url}/artist/${profile.handle}`;
 
   return (
-    <main className="bg-[#ffffff]">
+    <div className="wrap-break-word bg-[#ffffff]">
       <section className="border-border border-b px-5 py-16 sm:px-8 md:py-24 lg:px-16">
         <div className="max-w-page mx-auto grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-[minmax(0,1fr)_15rem]">
           <div>
@@ -217,7 +217,7 @@ export default async function ArtistProfilePage({
             This artist is preparing their first public work.
           </div>
         ) : (
-          <div className="mt-10 grid gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-10 grid grid-cols-1 gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
             {artworks.map((artwork) => (
               <article key={artwork.id}>
                 <div className="bg-muted relative aspect-[4/5] overflow-hidden">
@@ -236,7 +236,7 @@ export default async function ArtistProfilePage({
                   )}
                 </div>
                 <div className="mt-4 flex items-start justify-between gap-3">
-                  <div>
+                  <div className="min-w-0">
                     <h3 className="font-heading text-card">{artwork.title}</h3>
                     <p className="text-muted-foreground mt-1 text-sm">
                       {[artwork.year, artwork.medium, artwork.dimensions]
@@ -304,6 +304,6 @@ export default async function ArtistProfilePage({
             : {}),
         }}
       />
-    </main>
+    </div>
   );
 }

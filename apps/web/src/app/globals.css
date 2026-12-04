@@ -495,6 +495,16 @@
 
 /* Studio application: warm archive paper, quiet chrome, image-first workspace. */
 /* The studio hides the site header, so it needs no room for it. */
+/* On :root, not .studio-shell: public pages (artwork, cart, checkout) use the
+   .studio-button / .studio-input classes too. */
+:root {
+  --studio-bg: #ffffff;
+  --studio-surface: #ffffff;
+  --studio-border: #e6e6e6;
+  --studio-ink: #0f0f0f;
+  --studio-muted: #5a5a5a;
+  --studio-accent: #0f0f0f;
+}
 body:has(.studio-shell) {
   --header-h: 0px;
 }
@@ -503,12 +513,6 @@ body:has(.studio-shell) footer {
   display: none;
 }
 .studio-shell {
-  --studio-bg: #ffffff;
-  --studio-surface: #ffffff;
-  --studio-border: #e6e6e6;
-  --studio-ink: #0f0f0f;
-  --studio-muted: #5a5a5a;
-  --studio-accent: #0f0f0f;
   background: var(--studio-bg);
   color: var(--studio-ink);
   font-family: var(--font-inter), sans-serif;

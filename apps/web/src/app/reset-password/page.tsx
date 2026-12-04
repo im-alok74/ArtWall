@@ -14,7 +14,7 @@ export default async function ResetPasswordPage() {
   const user = await getSessionUser();
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-md flex-col gap-5 px-5 pt-14 pb-16 sm:pt-22">
+    <div className="mx-auto flex min-h-screen w-full max-w-md flex-col gap-5 px-5 pt-14 pb-16 sm:pt-22">
       <h1 className="font-heading text-section">Choose a new password</h1>
       {user ? (
         <ResetPasswordForm />
@@ -27,6 +27,6 @@ export default async function ResetPasswordPage() {
           .
         </p>
       )}
-    </main>
+    </div>
   );
 }
