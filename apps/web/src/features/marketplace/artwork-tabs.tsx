@@ -30,7 +30,7 @@ export function ArtworkTabs({
   const [active, setActive] = useState("details");
 
   return (
-    <section className="mt-14">
+    <section className="max-w-page mx-auto mt-14 mb-12 px-5 sm:px-8 lg:px-16">
       <div className="border-hairline flex gap-1 border-b" role="tablist" aria-label="Artwork information">
         {panels.map((panel) => (
           <button
