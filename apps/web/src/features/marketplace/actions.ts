@@ -58,6 +58,8 @@ export interface MarketplacePage {
   items: MarketplaceItem[];
   /** Pass back as `cursor` (same filters + sort) for the next page; null on the last page. */
   nextCursor: string | null;
+  /** The read failed: the empty list says nothing about the catalogue. */
+  failed?: boolean;
 }
 
 const DEFAULT_LIMIT = 48;
@@ -119,7 +121,7 @@ function decodeCursor(raw: string | null | undefined, sort: MarketplaceSort): Cu
 export async function discoverArtworks(
   filters: MarketplaceFilters = {}
 ): Promise<MarketplacePage> {
-  return readSafely("discoverArtworks", { items: [], nextCursor: null }, () =>
+  return readSafely("discoverArtworks", { items: [], nextCursor: null, failed: true }, () =>
     discover(parseInput(filtersSchema, filters))
   );
 }

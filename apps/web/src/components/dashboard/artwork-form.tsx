@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import { createArtwork } from "@/app/actions/artworks";
+import { createArtwork, updateArtwork } from "@/app/actions/artworks";
 import { FieldError, fieldProps } from "@/components/dashboard/field-error";
 import {
   ARTWORK_CATEGORIES,
@@ -13,7 +13,22 @@ import {
 import { ImageDrop } from "@/features/upload/image-drop";
 import type { FieldErrors } from "@/lib/form-result";
 
-export function ArtworkForm() {
+export interface EditableArtwork {
+  id: string;
+  title: string;
+  year: number | null;
+  medium: string | null;
+  description: string | null;
+  dimensions: string | null;
+  status: string;
+  category: string | null;
+  pricePaise: number | null;
+  isPublic: boolean;
+  imageUrl: string | null;
+}
+
+/** Add a work, or edit `artwork`. Editing never forces older records to fill new fields. */
+export function ArtworkForm({ artwork }: { artwork?: EditableArtwork } = {}) {
   const router = useRouter();
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
@@ -22,15 +37,18 @@ export function ArtworkForm() {
     null
   );
   // Width/height are two inputs but one stored `dimensions` string.
-  const [width, setWidth] = useState("");
-  const [height, setHeight] = useState("");
+  const size = artwork?.dimensions?.match(/^(\d+) x (\d+) cm$/);
+  const [width, setWidth] = useState(size?.[1] ?? "");
+  const [height, setHeight] = useState(size?.[2] ?? "");
+  // A size written some other way is kept unless both boxes are filled in.
+  const keptDimensions = size ? "" : (artwork?.dimensions ?? "");
 
   async function submit(formData: FormData) {
     setPending(true);
     setError("");
     setFieldErrors({});
     try {
-      const result = await createArtwork({
+      const input = {
         title: formData.get("title"),
         year: formData.get("year") || undefined,
         medium: formData.get("medium"),
@@ -42,7 +60,8 @@ export function ArtworkForm() {
         isPublic: formData.get("isPublic") === "on",
         imageUrl: image?.url,
         imagePublicId: image?.publicId,
-      });
+      };
+      const result = artwork ? await updateArtwork(artwork.id, input) : await createArtwork(input);
       if (!result.ok) {
         setError(result.message);
         setFieldErrors(result.fieldErrors ?? {});
@@ -83,12 +102,16 @@ export function ArtworkForm() {
         }
       />
       <FieldError errors={fieldErrors} name="imageUrl" />
+      {artwork?.imageUrl && !image && (
+        <p className="text-studio-muted text-xs">The current image is kept unless you add a new one.</p>
+      )}
       <label className="text-studio-ink flex flex-col gap-2 text-sm font-medium">
         Title
         <input
           className="studio-input"
           {...fieldProps(fieldErrors, "title")}
           placeholder="Untitled"
+          defaultValue={artwork?.title}
           required
         />
         <FieldError errors={fieldErrors} name="title" />
@@ -105,7 +128,8 @@ export function ArtworkForm() {
             min={1000}
             max={3000}
             step={1}
-            required
+            required={!artwork}
+            defaultValue={artwork?.year ?? undefined}
             placeholder="2026"
           />
           <FieldError errors={fieldErrors} name="year" />
@@ -118,7 +142,8 @@ export function ArtworkForm() {
             className="studio-input"
             {...fieldProps(fieldErrors, "medium")}
             list="artwork-medium-options"
-            required
+            required={!artwork}
+            defaultValue={artwork?.medium ?? undefined}
             placeholder="Oil on canvas"
           />
           <datalist id="artwork-medium-options">
@@ -142,7 +167,7 @@ export function ArtworkForm() {
               type="number"
               min={1}
               step={1}
-              required
+              required={!artwork}
               value={width}
               aria-label="Width in centimetres"
               placeholder="91"
@@ -155,7 +180,7 @@ export function ArtworkForm() {
               type="number"
               min={1}
               step={1}
-              required
+              required={!artwork}
               value={height}
               aria-label="Height in centimetres"
               placeholder="122"
@@ -165,7 +190,7 @@ export function ArtworkForm() {
           <input
             type="hidden"
             name="dimensions"
-            value={width && height ? `${width} x ${height} cm` : ""}
+            value={width && height ? `${width} x ${height} cm` : keptDimensions}
           />
           <FieldError errors={fieldErrors} name="dimensions" />
         </label>
@@ -174,7 +199,7 @@ export function ArtworkForm() {
           <select
             className="studio-input"
             name="status"
-            defaultValue="available"
+            defaultValue={artwork?.status ?? "available"}
           >
             <option value="available">Available</option>
             <option value="reserved">Reserved</option>
@@ -184,7 +209,7 @@ export function ArtworkForm() {
       </div>
       <label className="text-studio-ink flex flex-col gap-2 text-sm font-medium">
         Category
-        <select className="studio-input" name="category" defaultValue="">
+        <select className="studio-input" name="category" defaultValue={artwork?.category ?? ""}>
           <option value="">Not set</option>
           {ARTWORK_CATEGORIES.map((c) => (
             <option key={c} value={c}>
@@ -202,7 +227,8 @@ export function ArtworkForm() {
           min={0}
           max={20000000}
           step="any"
-          required
+          required={!artwork}
+          defaultValue={artwork?.pricePaise != null ? artwork.pricePaise / 100 : undefined}
           placeholder="10000"
         />
         <FieldError errors={fieldErrors} name="price" />
@@ -212,6 +238,7 @@ export function ArtworkForm() {
         <textarea
           className="studio-input min-h-28 resize-y"
           {...fieldProps(fieldErrors, "description")}
+          defaultValue={artwork?.description ?? undefined}
           placeholder="A short statement, process note, or story behind this work."
         />
         <FieldError errors={fieldErrors} name="description" />
@@ -221,7 +248,7 @@ export function ArtworkForm() {
           className="mt-0.5 size-4 accent-[var(--studio-accent)]"
           type="checkbox"
           name="isPublic"
-          defaultChecked
+          defaultChecked={artwork?.isPublic ?? true}
         />
         <span>
           <span className="font-medium">Show on my public ArtWall profile</span>
@@ -237,7 +264,7 @@ export function ArtworkForm() {
         </p>
       )}
       <button className="studio-button" disabled={pending}>
-        {pending ? "Saving…" : "Save artwork"}
+        {pending ? "Saving…" : artwork ? "Save changes" : "Save artwork"}
       </button>
     </form>
   );

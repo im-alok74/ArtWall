@@ -30,6 +30,8 @@ const placeInput = z.object({
   address: addressSchema,
   /** Generated once per checkout page load; a double click or retry returns the same order. */
   idempotencyKey: z.string({ error: "Missing checkout key." }).trim().min(8).max(80),
+  /** Set by "Buy now": only this cart line is checked out. */
+  onlyArtworkId: z.string().trim().min(1).max(64).nullish(),
 });
 
 export interface CheckoutStart {
@@ -45,13 +47,13 @@ export interface CheckoutStart {
 
 export async function placeCheckout(raw: unknown): Promise<Result<CheckoutStart>> {
   return attempt("placeCheckout", async () => {
-    const { address, idempotencyKey } = parseInput(placeInput, raw);
+    const { address, idempotencyKey, onlyArtworkId } = parseInput(placeInput, raw);
     const buyer = await requireBuyer();
     await enforcePolicy("checkout", buyer.id);
     if (!isRazorpayConfigured()) throw new PreconditionError("Online payment is not switched on yet.");
     const keyId = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID ?? process.env.RAZORPAY_KEY_ID ?? "";
 
-    const order = await inTransaction((client) => createPendingOrder(client, buyer, address, idempotencyKey));
+    const order = await inTransaction((client) => createPendingOrder(client, buyer, address, idempotencyKey, onlyArtworkId));
     const base = { orderId: order.orderId, orderNumber: order.orderNumber, amountPaise: order.totalPaise, currency: "INR" as const, keyId };
     if (order.status === "paid") return { ...base, status: "paid" as const, providerOrderId: order.providerOrderId };
     if (order.status !== "pending_payment") throw new PreconditionError("That checkout has expired. Start again from your cart.");
@@ -120,6 +122,36 @@ export async function verifyCheckoutPayment(raw: unknown): Promise<Result<{ stat
 }
 
 const orderInput = z.object({ orderId: z.string({ error: "Which order?" }).trim().min(1).max(64) });
+
+/** Reopen payment for an unpaid order the buyer already has (it still holds the works). */
+export async function resumeCheckout(raw: unknown): Promise<Result<CheckoutStart & { phone: string }>> {
+  return attempt("resumeCheckout", async () => {
+    const { orderId } = parseInput(orderInput, raw);
+    const buyer = await requireBuyer();
+    await enforcePolicy("checkout", buyer.id);
+    if (!isRazorpayConfigured()) throw new PreconditionError("Online payment is not switched on yet.");
+    const { rows } = await pool.query<{ order_number: string; total_paise: number; provider_order_id: string | null; buyer_phone: string | null; open: boolean }>(
+      `select order_number, total_paise, provider_order_id, buyer_phone, (status = 'pending_payment' and expires_at > now()) as open
+       from orders where id = $1 and buyer_id = $2`,
+      [orderId, buyer.id]
+    );
+    const o = rows[0];
+    if (!o) throw new PreconditionError("We couldn't find that order.");
+    if (!o.open || !o.provider_order_id) {
+      throw new PreconditionError("This checkout can no longer be paid. Cancel it and start again from your cart.");
+    }
+    return {
+      status: "pay" as const,
+      orderId,
+      orderNumber: o.order_number,
+      providerOrderId: o.provider_order_id,
+      amountPaise: o.total_paise,
+      currency: "INR" as const,
+      keyId: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID ?? process.env.RAZORPAY_KEY_ID ?? "",
+      phone: o.buyer_phone ?? "",
+    };
+  });
+}
 
 /** Polled by the pay button while it waits for the webhook. */
 export async function getCheckoutStatus(raw: unknown): Promise<Result<{ status: string }>> {

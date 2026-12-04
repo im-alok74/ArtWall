@@ -8,6 +8,7 @@ import { db } from "@/lib/db/index";
 import { artworkOffers, artworks } from "@/lib/db/schema";
 import { getSessionUser } from "@/lib/session";
 import { enforcePolicy } from "@/features/orders/rate-limit";
+import { purchasability } from "@/features/marketplace/purchasable";
 import { notifyUser } from "@/features/physical-wall/notifications";
 import {
   attempt,
@@ -86,6 +87,22 @@ async function loadThread(threadId: string) {
   return { head, latest: rows[0], counters: rows.filter((r) => r.kind === "counter").length };
 }
 
+/** Close a still-pending thread. Of two racing answers, only the first wins. */
+async function closeThread(threadId: string, status: "accepted" | "declined") {
+  const closed = await db
+    .update(artworkOffers)
+    .set({ status, respondedAt: new Date() })
+    .where(
+      and(
+        eq(artworkOffers.threadId, threadId),
+        eq(artworkOffers.round, 0),
+        eq(artworkOffers.status, "pending")
+      )
+    )
+    .returning({ id: artworkOffers.id });
+  if (closed.length === 0) throw new PreconditionError("This offer is already closed.");
+}
+
 /**
  * A buyer's opening offer.
  *
@@ -109,7 +126,8 @@ export async function makeOffer(input: {
       .select({
         ownerId: artworks.userId,
         pricePaise: artworks.pricePaise,
-        commerceStatus: artworks.commerceStatus,
+        status: artworks.status,
+        exhibitionStatus: artworks.exhibitionStatus,
         isPublic: artworks.isPublic,
       })
       .from(artworks)
@@ -121,6 +139,9 @@ export async function makeOffer(input: {
     if (work.pricePaise == null || work.pricePaise <= 0) {
       throw new PreconditionError("This work has no asking price, so it cannot take offers.");
     }
+    // The same rule as Buy Now: no offers on a sold, reserved or exhibited work.
+    const sale = purchasability(work, buyerId, true);
+    if (!sale.buyable) throw new PreconditionError(sale.message);
 
     const floor = minimumOfferPaise(work.pricePaise);
     if (parsed.amountPaise < floor) {
@@ -196,14 +217,11 @@ export async function acceptOffer(threadId: string): Promise<Result<{ amountPais
     const expected = accepterSide === "seller" ? head.sellerId : head.buyerId;
     if (actorId !== expected) throw new PreconditionError("This offer is not yours to answer.");
 
-    await db
-      .update(artworkOffers)
-      .set({ status: "accepted", respondedAt: new Date() })
-      .where(and(eq(artworkOffers.threadId, parsed), eq(artworkOffers.round, 0)));
+    await closeThread(parsed, "accepted");
 
-    await notifyUser("system.notice", head.buyerId, () => ({
+    await notifyUser("system.notice", actorId === head.buyerId ? head.sellerId : head.buyerId, () => ({
       subject: "Your offer was accepted",
-      body: "An artist has accepted your offer. Complete checkout from your offers page to secure the work.",
+      body: "An offer you were negotiating has been accepted. Open your offers page for the agreed price.",
     }));
 
     revalidatePath(`/artwork/${head.artworkId}`);
@@ -226,10 +244,11 @@ export async function declineOffer(threadId: string): Promise<Result<{ closed: t
     const expected = declinerSide === "seller" ? head.sellerId : head.buyerId;
     if (actorId !== expected) throw new PreconditionError("This offer is not yours to answer.");
 
-    await db
-      .update(artworkOffers)
-      .set({ status: "declined", respondedAt: new Date() })
-      .where(and(eq(artworkOffers.threadId, parsed), eq(artworkOffers.round, 0)));
+    await closeThread(parsed, "declined");
+    await notifyUser("system.notice", actorId === head.buyerId ? head.sellerId : head.buyerId, () => ({
+      subject: "Your offer was declined",
+      body: "An offer you were negotiating has been declined. Open your offers page for details.",
+    }));
 
     revalidatePath(`/artwork/${head.artworkId}`);
     return { closed: true as const };
@@ -303,6 +322,11 @@ export async function counterOffer(input: {
       status: "superseded",
       expiresAt: head.expiresAt,
     });
+
+    await notifyUser("system.notice", side === "seller" ? head.buyerId : head.sellerId, () => ({
+      subject: "You have a counter-offer",
+      body: "There is a counter-offer waiting for you. Open your offers page to accept, decline or counter it.",
+    }));
 
     revalidatePath(`/artwork/${head.artworkId}`);
     return { round };

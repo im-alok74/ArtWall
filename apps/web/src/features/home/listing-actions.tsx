@@ -4,6 +4,7 @@ import { Heart } from "lucide-react";
 import { features } from "@/config/site";
 import type { MarketplaceItem } from "@/features/marketplace/actions";
 import { AddToCartButtons } from "@/features/orders/components/cart-buttons";
+import { SaveButton } from "@/features/social/save-button";
 
 /**
  * Buy / save controls on a listing card.
@@ -71,14 +72,18 @@ export function ListingActions({
         </Link>
       )}
 
-      <Link
-        href={signedIn ? `/artwork/${item.id}` : `/sign-in?callbackUrl=${next}`}
-        aria-label={signedIn ? `Save ${item.title}` : "Sign in to save"}
-        title={signedIn ? "Save" : "Sign in to save"}
-        className="text-muted-foreground hover:text-foreground shrink-0 transition-colors"
-      >
-        <Heart aria-hidden className="size-4" />
-      </Link>
+      {signedIn ? (
+        <SaveButton artworkId={item.id} title={item.title} />
+      ) : (
+        <Link
+          href={`/sign-in?callbackUrl=${next}`}
+          aria-label="Sign in to save"
+          title="Sign in to save"
+          className="text-muted-foreground hover:text-foreground shrink-0 transition-colors"
+        >
+          <Heart aria-hidden className="size-4" />
+        </Link>
+      )}
     </div>
   );
 }

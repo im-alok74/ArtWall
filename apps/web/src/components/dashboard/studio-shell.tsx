@@ -57,6 +57,7 @@ const navigation: NavItem[] = [
     ],
   },
   { label: "Contacts", href: "/studio/contacts", icon: Users },
+  { label: "Offers", href: "/offers", icon: Tag },
 ];
 
 /** A group is open when the current page is inside it; otherwise collapsed. */

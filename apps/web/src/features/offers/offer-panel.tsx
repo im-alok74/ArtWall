@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
@@ -21,15 +22,18 @@ export function OfferPanel({
   demand,
   signedIn,
   isOwner,
+  forSale,
 }: {
   artworkId: string;
   askingPricePaise: number;
   demand: DemandSignal;
   signedIn: boolean;
   isOwner: boolean;
+  /** Sold, reserved and exhibited works take no offers (`makeOffer` agrees). */
+  forSale: boolean;
 }) {
   const router = useRouter();
-  const [, startTransition] = useTransition();
+  const [pending, startTransition] = useTransition();
   const [open, setOpen] = useState(false);
   const [rupees, setRupees] = useState("");
   const [validityDays, setValidityDays] = useState<ValidityDays>(7);
@@ -92,11 +96,15 @@ export function OfferPanel({
 
       {done && (
         <p className="mt-3 text-sm text-green-700">
-          Your offer has been sent. The artist can accept, decline or counter it.
+          Your offer has been sent. The artist can accept, decline or counter it; follow it on{" "}
+          <Link href="/offers" className="underline">
+            your offers page
+          </Link>
+          .
         </p>
       )}
 
-      {!isOwner && !done && (
+      {!isOwner && forSale && !done && (
         <>
           {!open ? (
             <button
@@ -153,9 +161,10 @@ export function OfferPanel({
                 <button
                   type="button"
                   onClick={submit}
-                  className="bg-ink rounded-full px-4 py-2 text-sm text-white"
+                  disabled={pending}
+                  className="bg-ink rounded-full px-4 py-2 text-sm text-white disabled:opacity-50"
                 >
-                  Send offer
+                  {pending ? "Sending…" : "Send offer"}
                 </button>
                 <button
                   type="button"

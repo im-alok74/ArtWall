@@ -2,17 +2,24 @@ import type { Metadata } from "next";
 import { CloudinaryImage as Image } from "@/components/media/cloudinary-image";
 import Link from "next/link";
 
-import { discoverArtworks } from "@/features/marketplace/actions";
+import { cachedDiscover } from "@/features/marketplace/catalog-page";
 import {
   ARTWORK_CATEGORIES,
   categoryLabel,
 } from "@/features/marketplace/categories";
 import { formatINR } from "@/features/physical-wall/money";
-import { cachedCatalog } from "@/lib/catalog-cache";
 
 // Catalogue cache (PERF-2.06), keyed by the filters + cursor. Shorter window:
 // the key space is open-ended (free-text q), so entries should age out.
-const loadPage = cachedCatalog(discoverArtworks, "discover", 300);
+const loadPage = cachedDiscover("discover", 300);
+
+const SORTS = ["recent", "price_asc", "price_desc", "title"] as const;
+const Q_MAX = 200;
+const MEDIUM_MAX = 100;
+
+/** A query value as the filters accept it: repeated or over-long params must not empty the results. */
+const text = (value: unknown, max: number) =>
+  typeof value === "string" ? value.slice(0, max) : undefined;
 
 export const metadata: Metadata = {
   title: "Discover Art",
@@ -38,14 +45,17 @@ export default async function DiscoverPage({
 }) {
   const params = await searchParams;
   const category = ARTWORK_CATEGORIES.find((c) => c === params.category);
-  const { items, nextCursor } = await loadPage({
-    q: params.q,
-    medium: params.medium,
+  const q = text(params.q, Q_MAX);
+  const medium = text(params.medium, MEDIUM_MAX);
+  const sort = SORTS.find((s) => s === params.sort) ?? "recent";
+  const { items, nextCursor, failed } = await loadPage({
+    q,
+    medium,
     category,
     minPrice: rupeesToPaise(params.min),
     maxPrice: rupeesToPaise(params.max),
-    sort: (params.sort as "recent" | "price_asc" | "price_desc" | "title") ?? "recent",
-    cursor: params.cursor,
+    sort,
+    cursor: text(params.cursor, 4096),
   });
 
   // Every filter, the sort and the page position live in the URL (FE-2.05),
@@ -73,8 +83,17 @@ export default async function DiscoverPage({
           type="search"
           placeholder="Search artworks…"
           aria-label="Search artworks"
-          defaultValue={params.q}
+          defaultValue={q}
+          maxLength={Q_MAX}
           className="border-hairline rounded-md border bg-transparent px-4 py-2 text-sm"
+        />
+        <input
+          name="medium"
+          placeholder="Medium (e.g. oil)"
+          aria-label="Medium"
+          defaultValue={medium}
+          maxLength={MEDIUM_MAX}
+          className="border-hairline w-40 rounded-md border bg-transparent px-4 py-2 text-sm"
         />
         <select
           name="category"
@@ -114,7 +133,7 @@ export default async function DiscoverPage({
         <select
           name="sort"
           aria-label="Sort by"
-          defaultValue={params.sort ?? "recent"}
+          defaultValue={sort}
           className="border-hairline rounded-md border bg-transparent px-4 py-2 text-sm"
         >
           <option value="recent">Newest</option>
@@ -132,7 +151,9 @@ export default async function DiscoverPage({
 
       {items.length === 0 ? (
         <p className="text-ink-muted mt-16 text-center">
-          No artworks found. Try a different search.
+          {failed
+            ? "The catalogue could not be loaded just now. Please try again."
+            : "No artworks found. Try a different search."}
         </p>
       ) : (
         <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">

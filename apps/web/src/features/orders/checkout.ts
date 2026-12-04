@@ -33,7 +33,9 @@ export async function createPendingOrder(
   client: PoolClient,
   buyer: { id: string; email: string },
   address: Address,
-  idempotencyKey: string
+  idempotencyKey: string,
+  /** "Buy now": check out this one cart line instead of the whole cart. */
+  onlyArtworkId: string | null = null
 ): Promise<PendingOrder> {
   // A double-click or a retry after a dropped response returns the same order.
   const existing = await client.query<{ id: string; order_number: string; total_paise: number; provider_order_id: string | null; status: string }>(
@@ -65,10 +67,10 @@ export async function createPendingOrder(
      from cart_items c
      join artworks a on a.id = c.artwork_id
      left join artist_profiles p on p."userId" = a."userId"
-     where c.user_id = $1
+     where c.user_id = $1 and ($2::text is null or c.artwork_id = $2)
      order by a.id
      for update of a`,
-    [buyer.id]
+    [buyer.id, onlyArtworkId]
   );
   if (rows.length === 0) throw new PreconditionError("Your cart is empty.");
 

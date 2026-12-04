@@ -2,6 +2,17 @@ const STUDIO_PATH = /^\/studio(\/|$)/;
 
 export const isStudioPath = (pathname: string) => STUDIO_PATH.test(pathname);
 
+/**
+ * `value` if it is a path on this site, else undefined. Resolved with the same
+ * URL parser a browser uses, because prefix checks miss `/\evil.com` and
+ * "/<tab>/evil.com", which both resolve to another host.
+ */
+export function safeLocalPath(value: string | null | undefined): string | undefined {
+  if (!value?.startsWith("/")) return undefined;
+  const base = "http://local.invalid";
+  return new URL(value, base).origin === base ? value : undefined;
+}
+
 /** Sign-in URL that returns the visitor to where they were headed. */
 export function signInRedirectPath(pathname: string, search = ""): string {
   return `/sign-in?callbackUrl=${encodeURIComponent(pathname + search)}`;

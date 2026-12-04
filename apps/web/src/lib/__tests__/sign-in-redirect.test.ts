@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isStudioPath, signInRedirectPath, studioReturnPath } from "@/lib/sign-in-redirect";
+import { isStudioPath, safeLocalPath, signInRedirectPath, studioReturnPath } from "@/lib/sign-in-redirect";
 
 describe("isStudioPath", () => {
   it("matches the studio root and anything beneath it", () => {
@@ -42,5 +42,29 @@ describe("studioReturnPath", () => {
     expect(studioReturnPath("//evil.example")).toBe("/studio");
     expect(studioReturnPath("/cart")).toBe("/studio");
     expect(studioReturnPath("https://evil.example/studio")).toBe("/studio");
+  });
+});
+
+describe("safeLocalPath", () => {
+  it("keeps a path on this site, query included", () => {
+    expect(safeLocalPath("/artwork/a1?tab=coa")).toBe("/artwork/a1?tab=coa");
+  });
+
+  it("rejects every shape that resolves to another host", () => {
+    const slash = String.fromCharCode(92); // backslash
+    const shapes = [
+      "//evil.example",
+      `/${slash}evil.example`,
+      `/${String.fromCharCode(9)}/evil.example`,
+      `/${String.fromCharCode(10)}/evil.example`,
+      "https://evil.example",
+      "evil",
+      "",
+      null,
+      undefined,
+    ];
+    for (const bad of shapes) {
+      expect(safeLocalPath(bad)).toBeUndefined();
+    }
   });
 });

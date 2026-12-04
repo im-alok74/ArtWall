@@ -17,6 +17,7 @@ interface RawCartRow {
   is_public: boolean | null;
   seller_published: boolean | null;
   price: number | null;
+  held_by: string | null;
 }
 
 export interface CartLineView {
@@ -30,6 +31,8 @@ export interface CartLineView {
   /** Why this line cannot be bought right now, if it can't. */
   issue: CartIssue | null;
   issueMessage: string | null;
+  /** The buyer's own unpaid order that is holding this work, if that is why. */
+  heldByOrder: string | null;
 }
 
 export interface CartView {
@@ -42,17 +45,33 @@ export interface CartView {
   maxOrderPaise: number;
 }
 
-/** The cart as the buyer sees it, priced and checked against the database right now. */
-export async function loadCart(buyerId: string): Promise<CartView> {
+/** SQL: order number of the buyer's ($1) unpaid checkout holding artwork `col`. */
+const ownHoldSql = (col: string) =>
+  `(select o.order_number from order_items i join orders o on o.id = i.order_id
+    where i.artwork_id = ${col} and o.buyer_id = $1 and o.status = 'pending_payment' limit 1)`;
+
+export async function findOwnHold(buyerId: string, artworkId: string): Promise<string | null> {
+  const { rows } = await pool.query<{ held_by: string | null }>(`select ${ownHoldSql("$2")} as held_by`, [buyerId, artworkId]);
+  return rows[0]?.held_by ?? null;
+}
+
+const OWN_HOLD_MESSAGE = "Held by your own unfinished checkout. Finish or cancel it from your orders.";
+
+/**
+ * The cart as the buyer sees it, priced and checked against the database right
+ * now. `onlyArtworkId` narrows it to one line ("Buy now").
+ */
+export async function loadCart(buyerId: string, onlyArtworkId: string | null = null): Promise<CartView> {
   const { rows } = await pool.query<RawCartRow>(
     `select c.artwork_id, c.curator_user_id, a.title, a."imageUrl" as image, a."userId" as seller_id,
-            p."displayName" as seller_name, a.status, a."isPublic" as is_public, p.published as seller_published, a.price_paise as price
+            p."displayName" as seller_name, a.status, a."isPublic" as is_public, p.published as seller_published, a.price_paise as price,
+            ${ownHoldSql("c.artwork_id")} as held_by
      from cart_items c
      left join artworks a on a.id = c.artwork_id
      left join artist_profiles p on p."userId" = a."userId"
-     where c.user_id = $1
+     where c.user_id = $1 and ($2::text is null or c.artwork_id = $2)
      order by c.added_at`,
-    [buyerId]
+    [buyerId, onlyArtworkId]
   );
   const lines: CartLineView[] = rows.map((r) => {
     const issue = classifyCartRow(
@@ -73,7 +92,8 @@ export async function loadCart(buyerId: string): Promise<CartView> {
       pricePaise: r.price,
       curatorUserId: r.curator_user_id,
       issue,
-      issueMessage: issue ? ISSUE_MESSAGES[issue] : null,
+      issueMessage: issue === "reserved" && r.held_by ? OWN_HOLD_MESSAGE : issue ? ISSUE_MESSAGES[issue] : null,
+      heldByOrder: issue === "reserved" ? r.held_by : null,
     };
   });
 
@@ -137,7 +157,8 @@ export async function addArtworksToCart(
       buyerId
     );
     if (issue) {
-      result.skipped.push({ artworkId, title: r?.title ?? "Unknown work", reason: ISSUE_MESSAGES[issue] });
+      const own = issue === "reserved" && (await findOwnHold(buyerId, artworkId));
+      result.skipped.push({ artworkId, title: r?.title ?? "Unknown work", reason: own ? OWN_HOLD_MESSAGE : ISSUE_MESSAGES[issue] });
       continue;
     }
     const ins = await pool.query(

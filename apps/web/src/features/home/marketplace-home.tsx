@@ -12,7 +12,8 @@ import {
   loadTodaysPick,
   loadTrending,
 } from "@/features/home/marketplace-data";
-import { discoverArtworks, type MarketplaceItem } from "@/features/marketplace/actions";
+import type { MarketplaceItem } from "@/features/marketplace/actions";
+import { cachedDiscover } from "@/features/marketplace/catalog-page";
 import { cachedCatalog } from "@/lib/catalog-cache";
 
 /**
@@ -39,7 +40,7 @@ const cachedFavorited = cachedCatalog(loadRecentlyFavorited, "home-favorited", D
 const cachedTodaysPick = cachedCatalog(loadTodaysPick, "home-todays-pick", DEMAND_TTL);
 const cachedNewlyListed = cachedCatalog(loadNewlyListed, "home-newly-listed", DEMAND_TTL);
 const cachedListedToday = cachedCatalog(countListedToday, "home-listed-today", DEMAND_TTL);
-const cachedFirstPage = cachedCatalog(discoverArtworks, "home-discover", DEMAND_TTL);
+const cachedFirstPage = cachedDiscover("home-discover", DEMAND_TTL);
 
 const HERO_SLIDES: readonly HeroSlide[] = [
   {
@@ -178,7 +179,11 @@ export async function MarketplaceHome({ signedIn }: { signedIn: boolean }) {
         </div>
       </Band>
 
-      <DiscoverFeed initial={firstPage.items} initialCursor={firstPage.nextCursor} />
+      <DiscoverFeed
+        initial={firstPage.items}
+        initialCursor={firstPage.nextCursor}
+        initialFailed={firstPage.failed}
+      />
     </div>
   );
 }

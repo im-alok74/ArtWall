@@ -16,6 +16,11 @@ export default async function OrdersPage() {
   return (
     <main className="mx-auto max-w-3xl px-6 py-12">
       <h1 className="font-heading text-display">Your orders</h1>
+      <p className="mt-2 text-sm">
+        <Link href="/offers" className="underline">
+          Your offers
+        </Link>
+      </p>
       {orders.length === 0 ? (
         <p className="text-ink-muted mt-6">No orders yet.</p>
       ) : (

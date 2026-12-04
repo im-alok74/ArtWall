@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 
 import { requireBuyerPage } from "@/features/orders/authorize";
 import { getBuyerOrder } from "@/features/orders/data";
+import { PendingOrderActions } from "@/features/orders/components/checkout-form";
 import { BuyerOrderActions } from "@/features/orders/components/order-actions";
 import { formatINR } from "@/features/physical-wall/money";
 
@@ -41,6 +42,15 @@ export default async function OrderPage({ params }: { params: Promise<{ orderNum
         Placed {order.createdAt.toLocaleDateString("en-IN")} · Total {formatINR(order.totalPaise)} ·{" "}
         {order.status === "paid" ? "Paid" : (STATUS[order.status] ?? order.status)}
       </p>
+
+      {order.status === "pending_payment" && (
+        <PendingOrderActions
+          orderId={order.id}
+          payable={order.expiresAt > new Date()}
+          prefillName={buyer.name}
+          prefillEmail={buyer.email}
+        />
+      )}
 
       {order.sellerOrders.map((so) => (
         <section key={so.id} className="border-hairline mt-8 rounded-md border p-4" aria-label={`From ${so.sellerName}`} data-testid="seller-order">
