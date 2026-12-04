@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { MESSAGE_MAX_CHARS } from "@/features/assistant/config";
+import { notifyInquiryMessage } from "@/features/inquiries/notify";
 import { enforcePolicy } from "@/features/orders/rate-limit";
 import {
   attempt,
@@ -106,13 +107,14 @@ export async function escalateToHuman(
     }
 
     const inquiryId = newId("inq");
+    const subject = `Assistant escalation: ${input.question.slice(0, 80)}`;
     await db.insert(inquiries).values({
       id: inquiryId,
       artworkId: null,
       source: "assistant",
       senderId: sender.id,
       recipientId,
-      subject: `Assistant escalation: ${input.question.slice(0, 80)}`,
+      subject,
       lastMessageAt: new Date(),
     });
 
@@ -129,12 +131,14 @@ export async function escalateToHuman(
     const tail = transcript.length > room ? `…${transcript.slice(transcript.length - room + 1)}` : transcript;
     const body = transcript && room > 0 ? head + tail : input.question;
 
+    const messageId = newId("imsg");
     await db.insert(inquiryMessages).values({
-      id: newId("imsg"),
+      id: messageId,
       inquiryId,
       authorId: sender.id,
       body: body.slice(0, 2000),
     });
+    await notifyInquiryMessage(recipientId, subject, messageId);
 
     revalidatePath("/studio/contacts");
     return { inquiryId };

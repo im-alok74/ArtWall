@@ -1512,6 +1512,8 @@ export const inquiries = pgTable("inquiries", {
   /** Set when the RECIPIENT reads the thread; null is what the unread badge counts. */
   readAt: timestamp("read_at", { withTimezone: true }),
   repliedAt: timestamp("replied_at", { withTimezone: true }),
+  /** The sender's side of readAt: set by the owner's reply (0093). */
+  senderUnread: boolean("sender_unread").notNull().default(false),
   lastMessageAt: timestamp("last_message_at", { withTimezone: true }).notNull().defaultNow(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });

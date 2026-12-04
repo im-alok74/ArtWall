@@ -117,12 +117,12 @@ function InquiryThreadView({ thread }: { thread: InquiryThread }) {
       const rows = await getInquiryThread(thread.id);
       if (!cancelled) setMessages(rows);
     })();
-    // Opening an incoming thread is what "read" means.
-    if (thread.incoming && thread.unread) void markInquiryRead(thread.id);
+    // Opening a thread is what "read" means, for whichever side opened it.
+    if (thread.unread) void markInquiryRead(thread.id);
     return () => {
       cancelled = true;
     };
-  }, [thread.id, thread.incoming, thread.unread]);
+  }, [thread.id, thread.unread]);
 
   function send() {
     setError(null);
