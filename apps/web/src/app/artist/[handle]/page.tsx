@@ -96,7 +96,7 @@ export default async function ArtistProfilePage({
   const canonicalUrl = `${siteConfig.url}/artist/${profile.handle}`;
 
   return (
-    <main className="wrap-break-word bg-[#ffffff]">
+    <div className="wrap-break-word bg-[#ffffff]">
       <section className="border-border border-b px-5 py-16 sm:px-8 md:py-24 lg:px-16">
         <div className="max-w-page mx-auto grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-[minmax(0,1fr)_15rem]">
           <div>
@@ -304,6 +304,6 @@ export default async function ArtistProfilePage({
             : {}),
         }}
       />
-    </main>
+    </div>
   );
 }

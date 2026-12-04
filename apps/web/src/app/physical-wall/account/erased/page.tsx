@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 /** Where eraseMyData lands after a successful erasure (it signs you out everywhere). */
 export default function ErasedPage() {
   return (
-    <main className="mx-auto max-w-xl px-5 pt-14 pb-20 sm:px-8">
+    <div className="mx-auto max-w-xl px-5 pt-14 pb-20 sm:px-8">
       <h1 className="font-heading text-display">Your data is deleted.</h1>
       <p role="status" className="text-ink-muted mt-4 leading-7">
         Your account, profile, artworks and uploads are deleted and you have
@@ -23,6 +23,6 @@ export default function ErasedPage() {
       >
         Back to ArtWall
       </Link>
-    </main>
+    </div>
   );
 }

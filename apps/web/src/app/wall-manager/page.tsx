@@ -49,7 +49,7 @@ export default async function WallManagerPage({
   const walls = venue ? await listVenueWalls(venue.id) : [];
 
   return (
-    <main className="mx-auto max-w-4xl px-5 pt-10 pb-16 sm:px-8">
+    <div className="mx-auto max-w-4xl px-5 pt-10 pb-16 sm:px-8">
       <p className="text-ink-muted text-label tracking-wider uppercase">WallOS</p>
       <h1 className="text-display font-heading mt-3">Wall Manager</h1>
       <p className="text-ink-muted mt-4 max-w-prose leading-7">
@@ -68,6 +68,6 @@ export default async function WallManagerPage({
         venue={venue}
         walls={walls}
       />
-    </main>
+    </div>
   );
 }

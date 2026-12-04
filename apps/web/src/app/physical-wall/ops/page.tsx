@@ -33,7 +33,7 @@ export default async function OpsPage() {
   );
 
   return (
-    <main className="mx-auto max-w-3xl px-5 pt-6 pb-24 sm:px-8 sm:pt-14">
+    <div className="mx-auto max-w-3xl px-5 pt-6 pb-24 sm:px-8 sm:pt-14">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-signal text-eyebrow">Staff</p>
@@ -67,6 +67,6 @@ export default async function OpsPage() {
           ))}
         </ul>
       )}
-    </main>
+    </div>
   );
 }

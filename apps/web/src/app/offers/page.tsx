@@ -25,7 +25,7 @@ export default async function OffersPage() {
   const now = new Date();
 
   return (
-    <main className="mx-auto max-w-3xl px-6 py-12">
+    <div className="mx-auto max-w-3xl px-6 py-12">
       <h1 className="font-heading text-display">Your offers</h1>
       {threads.length === 0 ? (
         <p className="text-ink-muted mt-6">
@@ -70,6 +70,6 @@ export default async function OffersPage() {
           );
         })
       )}
-    </main>
+    </div>
   );
 }

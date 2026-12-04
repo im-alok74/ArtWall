@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 
 export default function ForgotPasswordPage() {
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-md flex-col gap-5 px-5 pt-14 pb-16 sm:pt-22">
+    <div className="mx-auto flex min-h-screen w-full max-w-md flex-col gap-5 px-5 pt-14 pb-16 sm:pt-22">
       <h1 className="font-heading text-section">Reset your password</h1>
       <p className="text-muted-foreground text-sm leading-6">
         Enter your email and we&rsquo;ll send you a link to choose a new password.
@@ -19,6 +19,6 @@ export default function ForgotPasswordPage() {
       <Link href="/sign-in" className="text-center text-sm underline underline-offset-4">
         Back to sign in
       </Link>
-    </main>
+    </div>
   );
 }

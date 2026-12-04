@@ -79,7 +79,7 @@ function UnreadableCode({ reason }: { reason: string }) {
         : "We can't read this code. It may be damaged, or it may not be one of ours.";
 
   return (
-    <main className="mx-auto flex min-h-[60vh] max-w-lg flex-col justify-center px-5 py-24 sm:px-8">
+    <div className="mx-auto flex min-h-[60vh] max-w-lg flex-col justify-center px-5 py-24 sm:px-8">
       <p className="text-signal text-eyebrow">ArtWall</p>
       <h1 className="font-heading text-display mt-4 text-balance">
         That code didn&rsquo;t open anything.
@@ -97,6 +97,6 @@ function UnreadableCode({ reason }: { reason: string }) {
           See what&rsquo;s on the wall
         </Link>
       </div>
-    </main>
+    </div>
   );
 }

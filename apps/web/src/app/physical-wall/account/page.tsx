@@ -33,17 +33,17 @@ export default async function AccountPage() {
 
   if (!facts) {
     return (
-      <main className="mx-auto max-w-2xl px-5 pt-6 pb-24 sm:px-8 sm:pt-14">
+      <div className="mx-auto max-w-2xl px-5 pt-6 pb-24 sm:px-8 sm:pt-14">
         <h1 className="font-heading text-display">We can&rsquo;t load that.</h1>
         <p className="text-ink-muted mt-4 text-sm leading-6">
           Your account details couldn&rsquo;t be read. Try again shortly.
         </p>
-      </main>
+      </div>
     );
   }
 
   return (
-    <main className="mx-auto max-w-3xl px-5 pt-6 pb-24 sm:px-8 sm:pt-14">
+    <div className="mx-auto max-w-3xl px-5 pt-6 pb-24 sm:px-8 sm:pt-14">
       <p className="text-signal text-eyebrow">Your data</p>
       <h1 className="font-heading text-display mt-3 text-balance">
         What we hold, and what you can do about it.
@@ -69,6 +69,6 @@ export default async function AccountPage() {
           email={actor.email}
         />
       </div>
-    </main>
+    </div>
   );
 }

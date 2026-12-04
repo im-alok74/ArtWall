@@ -189,7 +189,7 @@ export function StudioShell({
             <StudioAccountMenu artistName={artistName} />
           </div>
         </header>
-        <main className="studio-content">{children}</main>
+        <div className="studio-content">{children}</div>
       </div>
     </div>
   );

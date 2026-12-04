@@ -25,7 +25,7 @@ export default async function VisitPage() {
   const perkPct = settings.perkDiscountBp / 100;
 
   return (
-    <main className="mx-auto max-w-lg px-5 pt-6 pb-20 sm:px-8 sm:pt-14">
+    <div className="mx-auto max-w-lg px-5 pt-6 pb-20 sm:px-8 sm:pt-14">
       <p className="text-signal text-eyebrow">Ric Platter</p>
       <h1 className="font-heading text-display mt-4 text-balance">
         Welcome. Have {perkPct}% off.
@@ -46,6 +46,6 @@ export default async function VisitPage() {
         your food directly — we never take payment for it, and anything to do
         with the food itself is theirs to put right.
       </p>
-    </main>
+    </div>
   );
 }

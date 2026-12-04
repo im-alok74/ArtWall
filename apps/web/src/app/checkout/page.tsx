@@ -19,7 +19,7 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
   if (cart.lines.length === 0 || cart.hasIssues || cart.overLimit) redirect("/cart");
 
   return (
-    <main className="mx-auto max-w-3xl px-6 py-12">
+    <div className="mx-auto max-w-3xl px-6 py-12">
       <h1 className="font-heading text-display">Checkout</h1>
       <section className="border-hairline mt-6 rounded-md border p-4 text-sm" aria-label="Order summary">
         {cart.lines.map((l) => (
@@ -51,6 +51,6 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
         </p>
       </section>
       <CheckoutForm prefillName={buyer.name} prefillEmail={buyer.email} onlyArtworkId={only} />
-    </main>
+    </div>
   );
 }

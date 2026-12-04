@@ -71,7 +71,7 @@ export default async function DiscoverPage({
   const firstHref = params.cursor ? hrefWith(undefined) : null;
 
   return (
-    <main className="mx-auto max-w-7xl px-6 py-12">
+    <div className="mx-auto max-w-7xl px-6 py-12">
       <h1 className="text-display font-heading">Discover</h1>
       <p className="text-ink-muted mt-2 max-w-xl">
         Original artworks from India&rsquo;s contemporary artists.
@@ -230,7 +230,7 @@ export default async function DiscoverPage({
           )}
         </nav>
       )}
-    </main>
+    </div>
   );
 }
 

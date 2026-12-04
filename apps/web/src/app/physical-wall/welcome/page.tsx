@@ -37,7 +37,7 @@ export default async function WelcomePage({
   }
 
   return (
-    <main className="mx-auto max-w-2xl px-5 pt-6 pb-24 sm:px-8 sm:pt-14">
+    <div className="mx-auto max-w-2xl px-5 pt-6 pb-24 sm:px-8 sm:pt-14">
       <p className="text-signal text-eyebrow">Almost there</p>
       <h1 className="font-heading text-display mt-3 text-balance">
         A few choices, then the wall.
@@ -52,6 +52,6 @@ export default async function WelcomePage({
       <div className="mt-10">
         <OnboardingForm name={actor.name} />
       </div>
-    </main>
+    </div>
   );
 }

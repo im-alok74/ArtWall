@@ -53,7 +53,7 @@ export function AuthPage({
     : alternatePath;
 
   return (
-    <main className="bg-background min-h-screen px-5 pt-14 pb-16 sm:px-8 sm:pt-22 sm:pb-20 lg:px-16 lg:pt-30 lg:pb-24">
+    <div className="bg-background min-h-screen px-5 pt-14 pb-16 sm:px-8 sm:pt-22 sm:pb-20 lg:px-16 lg:pt-30 lg:pb-24">
       <div className="max-w-page mx-auto grid items-start gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(24rem,0.72fr)] lg:gap-24">
         <section className="pt-2 lg:pt-10">
           <p className="text-muted-foreground text-eyebrow">
@@ -146,6 +146,6 @@ export function AuthPage({
           </p>
         </section>
       </div>
-    </main>
+    </div>
   );
 }

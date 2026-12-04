@@ -36,7 +36,7 @@ export default async function CuratorApplyPage() {
   const application = await getMyCuratorApplication();
 
   return (
-    <main className="mx-auto max-w-2xl px-5 pt-6 pb-24 sm:px-8 sm:pt-14">
+    <div className="mx-auto max-w-2xl px-5 pt-6 pb-24 sm:px-8 sm:pt-14">
       <h1 className="font-heading text-display">Become a curator</h1>
       <p className="text-ink-muted mt-3 text-sm leading-6">
         Curators build public collections that recommend artworks across the marketplace. Applications are
@@ -66,6 +66,6 @@ export default async function CuratorApplyPage() {
         </Link>
         .
       </p>
-    </main>
+    </div>
   );
 }

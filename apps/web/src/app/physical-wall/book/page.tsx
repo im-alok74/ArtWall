@@ -48,7 +48,7 @@ export default async function BookPage() {
   const grid = await getActiveGrid();
   if (!grid) {
     return (
-      <main className="mx-auto max-w-lg px-5 pt-14 pb-20 sm:px-8">
+      <div className="mx-auto max-w-lg px-5 pt-14 pb-20 sm:px-8">
         <h1 className="font-heading text-display">The wall isn&rsquo;t ready.</h1>
         <p className="text-ink-muted mt-4 text-sm leading-6">
           No layout has been published yet, so there is nothing to book. Try
@@ -60,7 +60,7 @@ export default async function BookPage() {
         >
           Back to the wall
         </Link>
-      </main>
+      </div>
     );
   }
 
@@ -76,7 +76,7 @@ export default async function BookPage() {
   const today = new Date().toISOString().slice(0, 10);
 
   return (
-    <main className="mx-auto max-w-6xl px-5 pt-6 pb-24 sm:px-8 sm:pt-14">
+    <div className="mx-auto max-w-6xl px-5 pt-6 pb-24 sm:px-8 sm:pt-14">
       <p className="text-signal text-eyebrow">Ric Platter · {grid.name}</p>
       <h1 className="font-heading text-display mt-4 text-balance">
         Take a place on the wall.
@@ -100,6 +100,6 @@ export default async function BookPage() {
           hierarchy={hierarchy}
         />
       </div>
-    </main>
+    </div>
   );
 }
