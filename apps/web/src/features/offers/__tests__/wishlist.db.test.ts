@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 
+import { GET as deliverNotificationsCron } from "@/app/api/cron/deliver-notifications/route";
 import { makeArtwork, makeUser, purgeTestData, q } from "@/test/fixtures";
 import { sweepWishlistPriceChanges } from "@/features/offers/wishlist";
 
@@ -56,6 +57,24 @@ describe("the wishlist price sweep", () => {
     // The watermark moved, so a second sweep has nothing new to say.
     await sweepWishlistPriceChanges();
     expect(await notifications(saver.id)).toHaveLength(1);
+  });
+
+  it("is run by the deliver-notifications cron, so a saver actually hears about it", async () => {
+    process.env.CRON_SECRET = "betest-cron-secret";
+    const run = () =>
+      deliverNotificationsCron(
+        new Request("http://localhost/api/cron/deliver-notifications", {
+          headers: { authorization: `Bearer ${process.env.CRON_SECRET}` },
+        })
+      );
+    const { saver, artworkId } = await saved(100_000);
+    expect((await run()).status).toBe(200); // seeds
+
+    await q(`update artworks set price_paise = 60000 where id = $1`, [artworkId]);
+    expect((await run()).status).toBe(200);
+
+    expect(await notifications(saver.id)).toHaveLength(1);
+    delete process.env.CRON_SECRET;
   });
 
   it("ignores a change smaller than a rupee", async () => {
