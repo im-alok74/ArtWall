@@ -5,11 +5,32 @@ import { z } from "zod";
 
 import { recordAuditIn } from "@/features/physical-wall/audit";
 import { requireAdminRole } from "@/features/physical-wall/authorize";
-import { attempt, inTransaction, newId, parseInput, PreconditionError, type Result } from "@/features/physical-wall/actions/shared";
+import { attempt, inTransaction, newId, parseInput, PreconditionError, readSafely, type Result } from "@/features/physical-wall/actions/shared";
 import { expireCatalog } from "@/lib/catalog-cache";
+import { pool } from "@/lib/db/index";
 
 const artworkId = z.string().trim().min(1, "Artwork id is required.").max(64);
 const blockSchema = z.object({ artworkId, reason: z.string().trim().min(5, "Give a reason.").max(500) });
+
+export interface BlockedArtwork {
+  artworkId: string;
+  title: string;
+  reason: string;
+  blockedAt: string;
+}
+
+/** Content admin only: the live blocks, newest first. */
+export async function listBlockedArtworks(): Promise<BlockedArtwork[]> {
+  return readSafely("listBlockedArtworks", [], async () => {
+    await requireAdminRole("content_admin");
+    const { rows } = await pool.query<{ artwork_id: string; title: string; reason: string; blocked_at: Date }>(
+      `select b.artwork_id, a.title, b.reason, b.blocked_at
+       from artwork_blocks b join artworks a on a.id = b.artwork_id
+       where b.lifted_at is null order by b.blocked_at desc limit 200`
+    );
+    return rows.map((r) => ({ artworkId: r.artwork_id, title: r.title, reason: r.reason, blockedAt: r.blocked_at.toISOString() }));
+  });
+}
 
 /** Content admin only. A blocked artwork cannot be exhibited or hung on a virtual wall. */
 export async function blockArtwork(raw: z.input<typeof blockSchema>): Promise<Result<{ blockId: string }>> {

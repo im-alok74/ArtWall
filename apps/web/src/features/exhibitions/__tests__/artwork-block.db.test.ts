@@ -3,7 +3,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { actAs } from "@/test/db-setup";
 import { grantTestAdminRole, makeArtwork, makeUser, purgeTestData, q, tid } from "@/test/fixtures";
 import { addArtworkToExhibition, createExhibition, getPublicExhibition, publishExhibition } from "@/features/exhibitions/actions";
-import { blockArtwork, unblockArtwork } from "@/features/physical-wall/actions/artwork-block";
+import { blockArtwork, listBlockedArtworks, unblockArtwork } from "@/features/physical-wall/actions/artwork-block";
 import type { Result } from "@/features/physical-wall/action-state";
 
 afterAll(purgeTestData);
@@ -42,8 +42,10 @@ describe("blocked artwork", () => {
     actAs(admin);
     data(await blockArtwork({ artworkId: art, reason: "reported as a copy" }));
     expect(errorOf(await blockArtwork({ artworkId: art, reason: "reported again" }))).toMatch(/already blocked/);
+    expect((await listBlockedArtworks()).map((b) => b.artworkId)).toContain(art);
 
     actAs(owner);
+    expect(await listBlockedArtworks()).toEqual([]);
     expect(errorOf(await publishExhibition(exh))).toMatch(/ARTWORK_BLOCKED/);
     expect(errorOf(await addArtworkToExhibition(other, art))).toMatch(/blocked/);
     await expect(
