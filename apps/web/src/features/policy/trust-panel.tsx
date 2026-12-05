@@ -70,13 +70,14 @@ function Dimension({
   ok: boolean;
 }) {
   return (
-    <div className="border-hairline flex items-start justify-between gap-4 border-b py-3 last:border-b-0">
-      <div>
+    <div className="border-hairline flex flex-wrap items-start justify-between gap-x-4 gap-y-1 border-b py-3 last:border-b-0">
+      {/* The label keeps 12rem; a long value drops to its own line instead of crushing it. */}
+      <div className="min-w-0 flex-[1_1_12rem]">
         <p className="text-sm font-medium">{label}</p>
         <p className="text-ink-muted mt-0.5 text-xs">{detail}</p>
       </div>
-      <div className="flex items-center gap-2 whitespace-nowrap">
-        <span className={`h-2 w-2 rounded-full ${ok ? "bg-green-500" : "bg-neutral-300"}`} />
+      <div className="flex max-w-full items-center gap-2">
+        <span className={`h-2 w-2 shrink-0 rounded-full ${ok ? "bg-green-500" : "bg-neutral-300"}`} />
         <span className="text-sm">{value}</span>
       </div>
     </div>
