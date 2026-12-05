@@ -97,6 +97,7 @@ export function ReviewSection({
             </select>
           </label>
           <textarea
+            aria-label="Your review"
             value={body}
             onChange={(event) => setBody(event.target.value)}
             rows={3}
