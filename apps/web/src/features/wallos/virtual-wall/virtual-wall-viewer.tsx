@@ -96,7 +96,7 @@ export function VirtualWallViewer({
       <ViewModes mode={mode} setMode={setMode} webglOk={webglOk} />
 
       <div className="relative">
-        <div className="bg-band h-[70vh] min-h-[420px] w-full overflow-hidden rounded-lg">
+        <div className="bg-band h-[70vh] min-h-[min(420px,calc(100dvh-6rem))] w-full overflow-hidden rounded-lg">
           <Canvas
             camera={{
               position: [0, floor.level * FLOOR_HEIGHT + EYE_HEIGHT, 0],
