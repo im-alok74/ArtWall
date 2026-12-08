@@ -47,7 +47,32 @@ settled total matches, royalty floor never bypassed, wall counter never exceeds 
 Reproduce: `echidna echidna/EchidnaDistributor.sol --contract EchidnaDistributor --config echidna/echidna.yaml`
 (needs solc 0.8.24 via solc-select; rename `foundry.toml` so crytic-compile uses the remap in the config).
 
+## Upgrade storage layout (Phase 1 vs `d98faec`)
+
+`forge inspect <C> storage-layout` on the five proxied contracts at the pre-Phase-1 commit and at HEAD,
+types compared with AST ids stripped. Result: no existing variable moved or changed type in
+ArtworkRegistry, WallRegistry, RevenueDistributor, ExhibitionManager or MerkleVerifier; every new
+variable is appended after the old ones. The base contract's two new slots (`dailyWriteCap`,
+`writesOnDay`) came out of `__gap` (48 -> 46), so derived state still starts at slot 51.
+This is a manual diff, not the OpenZeppelin upgrades plugin; nothing is deployed yet, so it protects
+only a future upgrade from this layout.
+
+## Gas (forge test --gas-report, median)
+
+| Function | Median gas |
+|---|---|
+| `ArtworkRegistry.registerArtwork` | 214,305 |
+| `ArtworkRegistry.registerWithProof` | 24,049 (3 samples, mostly reverts; success path ~230k) |
+| `ArtworkRegistry.transferOwnership` | 46,985 |
+| `RevenueDistributor.recordSettlement` | 260,559 |
+| `RevenueDistributor.distribute` | 359,019 |
+| `WallRegistry.recordSale` | 54,651 |
+| `WallRegistry.registerSlot` | 101,200 |
+| `ExhibitionManager.scheduleExhibition` | 135,271 |
+
+All fit comfortably in a block; on Base a settlement record is cents at typical L2 prices.
+
 ## Not covered
 
-Aderyn (no install route: npm package 404, release downloads withdrawn), a formal OpenZeppelin
-upgrade-layout check, a gas report, the 100,000-call Echidna run and an external audit are still outstanding.
+Aderyn (no install route: npm package 404, release downloads withdrawn), the 100,000-call Echidna run
+and an external audit are still outstanding.
