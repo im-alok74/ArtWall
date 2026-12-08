@@ -104,7 +104,7 @@ export function DiscoverFeed({
           <p className="text-muted-foreground text-eyebrow">Discover</p>
           <h2 className="font-heading text-section mt-3">Browse the collection</h2>
         </div>
-        <Link href="/discover" className="text-sm underline">
+        <Link href="/discover" className="inline-flex min-h-11 items-center text-sm underline">
           All filters
         </Link>
       </div>

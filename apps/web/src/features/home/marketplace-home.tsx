@@ -228,7 +228,7 @@ function Wide({
           <p className="text-muted-foreground text-eyebrow">{eyebrow}</p>
           <h2 className="font-heading text-section mt-3">{title}</h2>
         </div>
-        <Link href={href} className="text-sm underline">
+        <Link href={href} className="inline-flex min-h-11 items-center text-sm underline">
           See all
         </Link>
       </div>
@@ -287,7 +287,7 @@ function Rail({
           ))}
         </ul>
       )}
-      <Link href="/discover" className="mt-6 inline-block text-sm underline">
+      <Link href="/discover" className="mt-2 inline-flex min-h-11 items-center text-sm underline">
         See more
       </Link>
     </div>
