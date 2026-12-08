@@ -50,7 +50,7 @@ export function ArtworkBlocks() {
           Blocked artworks
         </h2>
         <p className="text-ink-muted mt-1 text-sm leading-6">
-          A blocked artwork cannot be added to an exhibition or hung on a virtual wall, and is hidden on exhibition pages.
+          A blocked artwork is hidden from the marketplace and cannot be bought, offered on, added to an exhibition or hung on a virtual wall. Its live physical exhibitions are paused. Lifting the block does not resume them.
         </p>
       </div>
 
@@ -61,7 +61,7 @@ export function ArtworkBlocks() {
         <Field label="Reason" htmlFor="block-reason" hint="Kept for staff. Not shown publicly.">
           <input id="block-reason" className={inputClass} value={reason} onChange={(e) => setReason(e.target.value)} required minLength={5} maxLength={500} />
         </Field>
-        <ConfirmStep label="Block artwork" warning="This also takes the work down from any virtual wall." disabled={!artworkId.trim() || reason.trim().length < 5}>
+        <ConfirmStep label="Block artwork" warning="This hides the work, stops its sale and takes it down from any virtual wall and live physical show." disabled={!artworkId.trim() || reason.trim().length < 5}>
           <SubmitButton variant="danger">Confirm block</SubmitButton>
         </ConfirmStep>
         <FormStatus state={state} />
