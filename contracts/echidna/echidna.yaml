@@ -1,0 +1,5 @@
+testMode: property
+testLimit: 100000
+seqLen: 30
+balanceContract: 1000000000000000000000000
+cryticArgs: ["--solc-remaps", "@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/"]

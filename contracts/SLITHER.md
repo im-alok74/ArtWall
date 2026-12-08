@@ -32,7 +32,22 @@ where `_All.sol` just imports the six contracts.
 | low-level-calls `RevenueDistributor._send` | Intentional push payment with the failure reverting the whole sale (documented in the contract). |
 | missing-inheritance (2), naming-convention (2), cyclomatic-complexity | Informational; `__gap` and `__X_init` follow OpenZeppelin naming. |
 
+## Echidna (property fuzzing)
+
+Harness: `echidna/EchidnaDistributor.sol`, config `echidna/echidna.yaml`. Five properties over
+`distribute` and `recordSettlement`: distributor holds no funds, every wei reaches a recipient,
+settled total matches, royalty floor never bypassed, wall counter never exceeds settled total.
+
+- Result: all 5 pass on the real contracts (10,020 calls, 14,260 unique instructions).
+- Mutation check: with the secondary-sale royalty check disabled, `echidna_royalty_floor_never_bypassed`
+  fails. The first version of the harness did NOT (raw uint16 shares almost never summed to 10,000, so
+  settlements rarely ran); shares are now bounded so every call reaches the contract.
+- Run was `--test-limit 10000 --workers 1` (Docker memory limit). The config default of 100,000 was not run.
+
+Reproduce: `echidna echidna/EchidnaDistributor.sol --contract EchidnaDistributor --config echidna/echidna.yaml`
+(needs solc 0.8.24 via solc-select; rename `foundry.toml` so crytic-compile uses the remap in the config).
+
 ## Not covered
 
-Aderyn, Echidna, a formal OpenZeppelin upgrade-layout check, a gas report and an external
-audit are still outstanding.
+Aderyn (no install route: npm package 404, release downloads withdrawn), a formal OpenZeppelin
+upgrade-layout check, a gas report, the 100,000-call Echidna run and an external audit are still outstanding.
