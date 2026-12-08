@@ -1,9 +1,10 @@
 import { afterAll, describe, expect, it } from "vitest";
 
 import { actAs } from "@/test/db-setup";
-import { makeArtwork, makeUser, purgeTestData, q, tid } from "@/test/fixtures";
+import { grantTestAdminRole, makeArtwork, makeUser, purgeTestData, q, tid } from "@/test/fixtures";
 import { addArtworkToExhibition, createExhibition, getPublicExhibition, publishExhibition } from "@/features/exhibitions/actions";
 import { bindTagToArtwork, unbindTag } from "@/features/art-tags/actions";
+import { blockArtwork } from "@/features/physical-wall/actions/artwork-block";
 import type { Result } from "@/features/physical-wall/action-state";
 
 afterAll(purgeTestData);
@@ -98,5 +99,36 @@ describe("unbinding a tag pauses live physical exhibitions", () => {
     expect(await status(showB)).toBe("published");
     const moves = await q<{ to_status: string }>(`select to_status from exhibition_transitions where exhibition_id = $1 order by id`, [showA]);
     expect(moves.map((m) => m.to_status).slice(-1)).toEqual(["paused"]);
+  });
+
+  it("blocking an artwork pauses its live physical shows, one audited transition each, and no other", async () => {
+    const owner = await makeUser();
+    await q(`update "user" set identity_verified = true where id = $1`, [owner.id]);
+    const admin = await makeUser("admin");
+    await grantTestAdminRole(admin.id, "content_admin");
+    const art = await makeArtwork(owner.id);
+    const other = await makeArtwork(owner.id);
+    await bindAndAnchor(art, owner.id);
+    await bindAndAnchor(other, owner.id);
+
+    actAs(owner);
+    const hit = data(await createExhibition({ title: `betest ${tid("show")}`, ...dates }));
+    const untouched = data(await createExhibition({ title: `betest ${tid("show")}`, ...dates }));
+    data(await addArtworkToExhibition(hit, art));
+    data(await addArtworkToExhibition(untouched, other));
+    data(await publishExhibition(hit));
+    data(await publishExhibition(untouched));
+
+    actAs(admin);
+    data(await blockArtwork({ artworkId: art, reason: "reported as a copy" }));
+
+    const status = async (id: string) => (await q<{ status: string }>(`select status from exhibitions where id = $1`, [id]))[0].status;
+    expect(await status(hit)).toBe("paused");
+    expect(await status(untouched)).toBe("published");
+    const moves = await q<{ from_status: string; to_status: string; actor_id: string }>(
+      `select from_status, to_status, actor_id from exhibition_transitions where exhibition_id = $1 order by transitioned_at, id`,
+      [hit]
+    );
+    expect(moves.slice(-1)).toEqual([{ from_status: "published", to_status: "paused", actor_id: admin.id }]);
   });
 });

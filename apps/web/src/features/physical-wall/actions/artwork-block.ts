@@ -47,6 +47,21 @@ export async function blockArtwork(raw: z.input<typeof blockSchema>): Promise<Re
         [blockId, input.artworkId, input.reason, actor.id]
       );
       if (!inserted.rowCount) throw new PreconditionError("This artwork is already blocked.");
+      // A published physical show must not keep showing a blocked work: pause it, one audited
+      // transition each. Unblocking does not resume it (a product decision, see QUESTIONS.md).
+      const paused = await client.query<{ id: string }>(
+        `update exhibitions e set status = 'paused', updated_at = now()
+         from exhibition_artworks ea
+         where ea.exhibition_id = e.id and ea.artwork_id = $1 and e.kind = 'physical' and e.status = 'published'
+         returning e.id`,
+        [input.artworkId]
+      );
+      for (const { id } of paused.rows) {
+        await client.query(
+          "insert into exhibition_transitions (exhibition_id, from_status, to_status, actor_id, note) values ($1, 'published', 'paused', $2, 'artwork blocked')",
+          [id, actor.id]
+        );
+      }
       // Take it down from any virtual wall it already hangs on.
       await client.query(
         "update virtual_wall_placements set removed_at = now(), removed_by = $2 where artwork_id = $1 and removed_at is null",
