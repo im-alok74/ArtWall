@@ -120,7 +120,7 @@ function ChecklistRunner({ checkin }: { checkin: Checkin }) {
         )}
       </div>
 
-      <div className="mt-5 grid gap-6 md:grid-cols-2">
+      <div className="mt-5 grid grid-cols-1 gap-6 md:grid-cols-2">
         {/* Step 1 — the checklist. */}
         <form action={saveAction} className="flex flex-col gap-4">
           <p className="text-label text-ink-muted tracking-wider uppercase">

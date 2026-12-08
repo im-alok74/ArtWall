@@ -136,7 +136,7 @@ export function ArtistProfileForm({
           )}
         </div>
 
-        <div className="mt-7 grid gap-5 md:grid-cols-2">
+        <div className="mt-7 grid grid-cols-1 gap-5 md:grid-cols-2">
           <label className="text-studio-ink flex flex-col gap-2 text-sm font-medium">
             Artist name
             <input
@@ -209,8 +209,8 @@ export function ArtistProfileForm({
         <h2 className="text-studio-ink text-subsection mt-2">
           The details around the work
         </h2>
-        <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,.8fr)]">
-          <div className="grid gap-5">
+        <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,.8fr)]">
+          <div className="grid grid-cols-1 gap-5">
             <label className="text-studio-ink flex flex-col gap-2 text-sm font-medium">
               <span className="inline-flex items-center gap-2">
                 <Globe2 className="text-studio-accent size-4" />

@@ -22,7 +22,7 @@ export default async function RoomsPage() {
           />
         </div>
       ) : (
-        <div className="grid gap-4 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           {rooms.map((room) => (
             <article key={room.id} className="studio-card p-5">
               <p className="studio-eyebrow">Private room</p>

@@ -98,7 +98,7 @@ export function SellerOrderActions({ sellerOrderId, status }: { sellerOrderId: s
   if (status === "processing") {
     return (
       <form
-        className="mt-3 grid gap-3 sm:grid-cols-3"
+        className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3"
         onSubmit={(e) => {
           e.preventDefault();
           run(() => markShipped({ sellerOrderId, courier, awb, trackingUrl }));

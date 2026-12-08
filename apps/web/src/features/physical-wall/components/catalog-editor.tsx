@@ -407,7 +407,7 @@ function SettingsSection({ settings }: { settings: WallSettings }) {
             In the prototype but <strong>not</strong> in the written spec. Off
             unless you decide otherwise.
           </p>
-          <div className="mt-4 grid gap-4 sm:grid-cols-3">
+          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
             <label className="flex items-center gap-3 text-sm">
               <input
                 type="checkbox"

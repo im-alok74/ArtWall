@@ -41,7 +41,7 @@ export function VirtualWallFallback({
               {wall.slots.length === 0 ? (
                 <p className="text-ink-muted mt-2 text-sm">No slots on this wall yet.</p>
               ) : (
-                <ul className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <ul className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                   {wall.slots.map((slot) => (
                     <li key={slot.id}>
                       {slot.artwork ? (

@@ -43,7 +43,7 @@ export function CommunityGallerySection() {
 
   return (
     <div className="flex flex-col gap-10">
-      <div className="grid gap-10 lg:grid-cols-2 lg:gap-24">
+      <div className="grid grid-cols-1 gap-10 lg:grid-cols-2 lg:gap-24">
         <div>
           <h2 className="font-heading text-section text-balance">
             Spotted at The Wall

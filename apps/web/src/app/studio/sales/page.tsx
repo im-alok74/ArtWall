@@ -23,7 +23,7 @@ export default async function SalesPage() {
           />
         </div>
       ) : (
-        <div className="grid gap-4 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           {opportunities.map((item) => (
             <article key={item.id} className="studio-card p-5">
               <p className="studio-eyebrow">{item.status}</p>

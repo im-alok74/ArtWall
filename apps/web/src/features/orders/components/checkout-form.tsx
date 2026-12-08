@@ -169,7 +169,7 @@ export function CheckoutForm({
 
   return (
     <form
-      className="mt-6 grid gap-4 sm:grid-cols-2"
+      className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2"
       onSubmit={(e) => {
         e.preventDefault();
         void pay(e.currentTarget);

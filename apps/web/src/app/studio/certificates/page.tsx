@@ -76,7 +76,7 @@ export default async function CertificatesPage() {
               {items.length}{" "}
               {items.length === 1 ? "certificate" : "certificates"} issued
             </p>
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
               {items.map((item) => (
                 <article key={item.id} className="studio-card p-5">
                   <div className="flex items-center justify-between">

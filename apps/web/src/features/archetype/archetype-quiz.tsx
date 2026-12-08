@@ -147,7 +147,7 @@ function Result({
         className="border-border border-t px-6 py-8 sm:px-10 lg:px-12"
       >
         <p className="text-label tracking-[0.16em] uppercase">Visual DNA</p>
-        <dl className="mt-5 grid gap-4 sm:grid-cols-3">
+        <dl className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-3">
           {result.visualDna.map((item) => (
             <div key={item.label} className="border-border border-t pt-3">
               <dt className="text-muted-foreground text-caption tracking-[0.12em] uppercase">

@@ -26,7 +26,7 @@ export default async function EditionsPage() {
           <p className="text-studio-muted text-sm">
             {items.length} {items.length === 1 ? "edition" : "editions"}
           </p>
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
             {items.map((item) => (
               <article key={item.id} className="studio-card p-5">
                 <div className="flex items-center justify-between">
