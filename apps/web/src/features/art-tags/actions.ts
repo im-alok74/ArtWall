@@ -7,7 +7,18 @@ import { z } from "zod";
 
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db/index";
-import { artTags, artTagScans, artworks, artistProfiles, provenanceEvents } from "@/lib/db/schema";
+import { expireCatalog } from "@/lib/catalog-cache";
+import {
+  artTags,
+  artTagScans,
+  artworks,
+  artistProfiles,
+  exhibitionArtworks,
+  exhibitions,
+  exhibitionTransitions,
+  provenanceEvents,
+} from "@/lib/db/schema";
+import { assertExhibitionTransition } from "@/features/exhibitions/lifecycle";
 import { limitRequest } from "@/lib/rate-limit";
 import {
   attempt,
@@ -186,13 +197,55 @@ export async function unbindTag(tagId: string): Promise<Result> {
   return attempt("unbindTag", async () => {
     const tag = parseInput(id, tagId);
     const userId = await getUserId();
-    const [row] = await db
-      .update(artTags)
-      .set({ artworkId: null, boundAt: null })
-      .where(and(eq(artTags.id, tag), eq(artTags.boundBy, userId)))
-      .returning({ id: artTags.id });
-    if (!row) throw new PreconditionError("Tag not found");
+    const paused = await db.transaction(async (tx) => {
+      // Read the artwork before the unbind clears it.
+      const [before] = await tx
+        .select({ artworkId: artTags.artworkId })
+        .from(artTags)
+        .where(and(eq(artTags.id, tag), eq(artTags.boundBy, userId)));
+      if (!before) throw new PreconditionError("Tag not found");
 
+      await tx.update(artTags).set({ artworkId: null, boundAt: null }).where(eq(artTags.id, tag));
+      if (!before.artworkId) return [];
+
+      // Still bound through another tag: nothing stops holding.
+      const [other] = await tx
+        .select({ id: artTags.id })
+        .from(artTags)
+        .where(eq(artTags.artworkId, before.artworkId))
+        .limit(1);
+      if (other) return [];
+
+      // A live physical exhibition must not keep showing a work with no physical binding.
+      const live = await tx
+        .select({ id: exhibitions.id })
+        .from(exhibitions)
+        .innerJoin(exhibitionArtworks, eq(exhibitionArtworks.exhibitionId, exhibitions.id))
+        .where(
+          and(
+            eq(exhibitionArtworks.artworkId, before.artworkId),
+            eq(exhibitions.kind, "physical"),
+            eq(exhibitions.status, "published")
+          )
+        );
+      assertExhibitionTransition("published", "paused");
+      for (const { id: exhibitionId } of live) {
+        await tx
+          .update(exhibitions)
+          .set({ status: "paused", updatedAt: new Date() })
+          .where(and(eq(exhibitions.id, exhibitionId), eq(exhibitions.status, "published")));
+        await tx
+          .insert(exhibitionTransitions)
+          .values({ exhibitionId, fromStatus: "published", toStatus: "paused", actorId: userId });
+      }
+      return live.map((e) => e.id);
+    });
+
+    if (paused.length > 0) {
+      expireCatalog();
+      revalidatePath("/studio/exhibitions");
+      for (const exhibitionId of paused) revalidatePath(`/exhibitions/${exhibitionId}`);
+    }
     revalidatePath("/studio/tags");
     return null;
   });
