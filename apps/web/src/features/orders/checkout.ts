@@ -44,6 +44,11 @@ export async function createPendingOrder(
   );
   if (existing.rows[0]) {
     const o = existing.rows[0];
+    // Same order, but the buyer may have corrected the address since: while it
+    // is still unpaid the latest one wins (price does not depend on it).
+    if (o.status === "pending_payment") {
+      await client.query(`update orders set shipping_address = $2, buyer_phone = $3, updated_at = now() where id = $1`, [o.id, JSON.stringify(address), address.phone]);
+    }
     return { orderId: o.id, orderNumber: o.order_number, totalPaise: o.total_paise, providerOrderId: o.provider_order_id, reused: true, status: o.status };
   }
 
