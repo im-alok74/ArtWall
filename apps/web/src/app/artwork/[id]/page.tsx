@@ -392,7 +392,7 @@ export default async function ArtworkDetailPage({
                       <span
                         aria-hidden
                         className={`absolute top-1.5 -left-[1.9rem] h-2.5 w-2.5 rounded-full border-2 border-white ${
-                          ev.txHash ? "bg-green-500" : "bg-neutral-400"
+                          ev.anchored ? "bg-green-500" : "bg-neutral-400"
                         }`}
                       />
                       <p className="text-sm font-medium capitalize">{ev.eventType}</p>
@@ -400,11 +400,7 @@ export default async function ArtworkDetailPage({
                       <p className="text-ink-muted text-xs">
                         {new Date(ev.occurredAt).toLocaleDateString("en-IN")}
                       </p>
-                      {ev.txHash && (
-                        <p className="mt-0.5 font-mono text-xs text-green-600">
-                          tx: {ev.txHash.slice(0, 10)}…
-                        </p>
-                      )}
+                      {ev.anchored && <p className="mt-0.5 text-xs text-green-600">Recorded on-chain</p>}
                     </li>
                   ))}
                 </ol>

@@ -200,7 +200,7 @@ export default async function VerifyPage({
         <h2 id="chain-heading" className="text-section font-heading">
           On-chain verification
         </h2>
-        {cert.txHash && cert.tokenId ? (
+        {cert.anchored && cert.tokenId ? (
           <dl className="mt-3 grid grid-cols-2 gap-4 text-sm">
             <div>
               <dt className="text-ink-muted">Token ID</dt>
@@ -218,10 +218,12 @@ export default async function VerifyPage({
                 <dd className="break-all font-mono text-xs">{cert.contractAddr}</dd>
               </div>
             )}
-            <div className="col-span-2">
-              <dt className="text-ink-muted">Transaction</dt>
-              <dd className="break-all font-mono text-xs">{cert.txHash}</dd>
-            </div>
+            {cert.txHash && (
+              <div className="col-span-2">
+                <dt className="text-ink-muted">Transaction</dt>
+                <dd className="break-all font-mono text-xs">{cert.txHash}</dd>
+              </div>
+            )}
           </dl>
         ) : (
           <p className="text-ink-muted mt-3 text-sm">
