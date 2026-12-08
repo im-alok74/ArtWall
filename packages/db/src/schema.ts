@@ -971,8 +971,17 @@ export const provenanceEvents = pgTable("provenance_events", {
   label: text("label"),
   metadata: jsonb("metadata"),
   txHash: text("tx_hash"),
+  /** Set by the chain indexer (migration 0096); (txHash, logIndex) identifies one on-chain log. */
+  logIndex: integer("log_index"),
   occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Last block the chain indexer has fully processed (migration 0096). */
+export const chainIndexCursor = pgTable("chain_index_cursor", {
+  name: text("name").primaryKey(),
+  lastBlock: bigint("last_block", { mode: "number" }).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 /** Transactional outbox for on-chain writes (migration 0090). */
