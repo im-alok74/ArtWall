@@ -31,6 +31,8 @@ import { getKmsClient } from "@/lib/blockchain/kms";
 import { verifySunMessage } from "@/lib/blockchain/ntag424";
 import { signQrToken, verifyQrToken } from "@/lib/blockchain/qr-signing";
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
 async function getUserId() {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session?.user) throw new PreconditionError("Sign in first.");
@@ -170,10 +172,19 @@ export async function bindTagToArtwork(tagId: string, artworkId: string): Promis
       .where(and(eq(artworks.id, input.artworkId), eq(artworks.userId, userId)));
     if (!artwork) throw new PreconditionError("Artwork not found");
 
-    await db
-      .update(artTags)
-      .set({ artworkId: input.artworkId, boundAt: new Date(), bindingStatus: "bound" })
-      .where(eq(artTags.id, input.tagId));
+    // Re-pointing a tag unbinds the work it held before: read it, move the tag and
+    // pause that work's live shows in one transaction.
+    const paused = await db.transaction(async (tx) => {
+      const [before] = await tx.select({ artworkId: artTags.artworkId }).from(artTags).where(eq(artTags.id, input.tagId));
+      await tx
+        .update(artTags)
+        .set({ artworkId: input.artworkId, boundAt: new Date(), bindingStatus: "bound" })
+        .where(eq(artTags.id, input.tagId));
+      return before?.artworkId && before.artworkId !== input.artworkId
+        ? pauseIfUnbound(tx, before.artworkId, userId)
+        : [];
+    });
+    revalidatePaused(paused);
 
     // BC-3.13: the binding event lands in append-only provenance — the same
     // table BC-3.08's on-chain anchoring and coa/actions.ts's mint-commitment
@@ -206,49 +217,48 @@ export async function unbindTag(tagId: string): Promise<Result> {
       if (!before) throw new PreconditionError("Tag not found");
 
       await tx.update(artTags).set({ artworkId: null, boundAt: null }).where(eq(artTags.id, tag));
-      if (!before.artworkId) return [];
-
-      // Still bound through another tag: nothing stops holding.
-      const [other] = await tx
-        .select({ id: artTags.id })
-        .from(artTags)
-        .where(eq(artTags.artworkId, before.artworkId))
-        .limit(1);
-      if (other) return [];
-
-      // A live physical exhibition must not keep showing a work with no physical binding.
-      const live = await tx
-        .select({ id: exhibitions.id })
-        .from(exhibitions)
-        .innerJoin(exhibitionArtworks, eq(exhibitionArtworks.exhibitionId, exhibitions.id))
-        .where(
-          and(
-            eq(exhibitionArtworks.artworkId, before.artworkId),
-            eq(exhibitions.kind, "physical"),
-            eq(exhibitions.status, "published")
-          )
-        );
-      assertExhibitionTransition("published", "paused");
-      for (const { id: exhibitionId } of live) {
-        await tx
-          .update(exhibitions)
-          .set({ status: "paused", updatedAt: new Date() })
-          .where(and(eq(exhibitions.id, exhibitionId), eq(exhibitions.status, "published")));
-        await tx
-          .insert(exhibitionTransitions)
-          .values({ exhibitionId, fromStatus: "published", toStatus: "paused", actorId: userId });
-      }
-      return live.map((e) => e.id);
+      return before.artworkId ? pauseIfUnbound(tx, before.artworkId, userId) : [];
     });
 
-    if (paused.length > 0) {
-      expireCatalog();
-      revalidatePath("/studio/exhibitions");
-      for (const exhibitionId of paused) revalidatePath(`/exhibitions/${exhibitionId}`);
-    }
+    revalidatePaused(paused);
     revalidatePath("/studio/tags");
     return null;
   });
+}
+
+/**
+ * After a tag stops binding `artworkId`: if no other tag still binds it, pause
+ * every published physical exhibition showing it (one audited transition each).
+ * Returns the paused exhibition ids. Runs inside the caller's transaction.
+ */
+async function pauseIfUnbound(tx: Tx, artworkId: string, actorId: string): Promise<string[]> {
+  const [other] = await tx.select({ id: artTags.id }).from(artTags).where(eq(artTags.artworkId, artworkId)).limit(1);
+  if (other) return [];
+
+  // A live physical exhibition must not keep showing a work with no physical binding.
+  const live = await tx
+    .select({ id: exhibitions.id })
+    .from(exhibitions)
+    .innerJoin(exhibitionArtworks, eq(exhibitionArtworks.exhibitionId, exhibitions.id))
+    .where(
+      and(eq(exhibitionArtworks.artworkId, artworkId), eq(exhibitions.kind, "physical"), eq(exhibitions.status, "published"))
+    );
+  assertExhibitionTransition("published", "paused");
+  for (const { id: exhibitionId } of live) {
+    await tx
+      .update(exhibitions)
+      .set({ status: "paused", updatedAt: new Date() })
+      .where(and(eq(exhibitions.id, exhibitionId), eq(exhibitions.status, "published")));
+    await tx.insert(exhibitionTransitions).values({ exhibitionId, fromStatus: "published", toStatus: "paused", actorId });
+  }
+  return live.map((e) => e.id);
+}
+
+function revalidatePaused(paused: string[]) {
+  if (paused.length === 0) return;
+  expireCatalog();
+  revalidatePath("/studio/exhibitions");
+  for (const exhibitionId of paused) revalidatePath(`/exhibitions/${exhibitionId}`);
 }
 
 /**

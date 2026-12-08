@@ -3,7 +3,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { actAs } from "@/test/db-setup";
 import { makeArtwork, makeUser, purgeTestData, q, tid } from "@/test/fixtures";
 import { addArtworkToExhibition, createExhibition, getPublicExhibition, publishExhibition } from "@/features/exhibitions/actions";
-import { unbindTag } from "@/features/art-tags/actions";
+import { bindTagToArtwork, unbindTag } from "@/features/art-tags/actions";
 import type { Result } from "@/features/physical-wall/action-state";
 
 afterAll(purgeTestData);
@@ -73,5 +73,30 @@ describe("unbinding a tag pauses live physical exhibitions", () => {
     data(await unbindTag(first));
     const [row] = await q<{ status: string }>(`select status from exhibitions where id = $1`, [physical]);
     expect(row.status).toBe("published");
+  });
+
+  it("re-pointing a tag pauses the old artwork's shows and leaves the new artwork's alone", async () => {
+    const owner = await makeUser();
+    await q(`update "user" set identity_verified = true where id = $1`, [owner.id]);
+    const artA = await makeArtwork(owner.id);
+    const artB = await makeArtwork(owner.id);
+    const tagA = await bindAndAnchor(artA, owner.id);
+    await bindAndAnchor(artB, owner.id);
+
+    actAs(owner);
+    const showA = data(await createExhibition({ title: `betest ${tid("show")}`, ...dates }));
+    const showB = data(await createExhibition({ title: `betest ${tid("show")}`, ...dates }));
+    data(await addArtworkToExhibition(showA, artA));
+    data(await addArtworkToExhibition(showB, artB));
+    data(await publishExhibition(showA));
+    data(await publishExhibition(showB));
+
+    data(await bindTagToArtwork(tagA, artB));
+
+    const status = async (id: string) => (await q<{ status: string }>(`select status from exhibitions where id = $1`, [id]))[0].status;
+    expect(await status(showA)).toBe("paused");
+    expect(await status(showB)).toBe("published");
+    const moves = await q<{ to_status: string }>(`select to_status from exhibition_transitions where exhibition_id = $1 order by id`, [showA]);
+    expect(moves.map((m) => m.to_status).slice(-1)).toEqual(["paused"]);
   });
 });
