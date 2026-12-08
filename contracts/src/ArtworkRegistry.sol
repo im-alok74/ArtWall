@@ -87,7 +87,7 @@ contract ArtworkRegistry is ArtwallUpgradeable, IERC2981 {
     event MetadataUpdated(uint256 indexed tokenId, uint256 version, bytes32 metadataHash);
     event StatusUpdated(uint256 indexed tokenId, Status status);
     event CoaLinked(uint256 indexed tokenId, address indexed coa, uint256 coaTokenId);
-    event MerkleVerifierUpdated(address merkleVerifier);
+    event MerkleVerifierUpdated(address indexed merkleVerifier);
 
     error ArtworkAlreadyExists(uint256 tokenId);
     error UnknownArtwork(uint256 tokenId);
