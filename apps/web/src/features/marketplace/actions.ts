@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { db } from "@/lib/db/index";
 import { artworks, artistProfiles, artTags, coaCertificates, editions } from "@/lib/db/schema";
+import { notBlocked } from "@/features/marketplace/not-blocked";
 import { parseInput, readSafely } from "@/features/physical-wall/actions/shared";
 
 export type MarketplaceSort = "recent" | "price_asc" | "price_desc" | "title";
@@ -139,6 +140,7 @@ async function discover(filters: MarketplaceFilters): Promise<MarketplacePage> {
     eq(artworks.status, "available"),
     // An artist who unpublished their profile is not on the marketplace.
     eq(artistProfiles.published, true),
+    notBlocked,
   ];
 
   if (filters.q) {
@@ -261,7 +263,7 @@ async function artworkDetail(id: string) {
     })
     .from(artworks)
     .innerJoin(artistProfiles, eq(artworks.userId, artistProfiles.userId))
-    .where(and(eq(artworks.id, id), eq(artworks.isPublic, true), eq(artistProfiles.published, true)));
+    .where(and(eq(artworks.id, id), eq(artworks.isPublic, true), eq(artistProfiles.published, true), notBlocked));
 
   if (!artwork) return null;
 

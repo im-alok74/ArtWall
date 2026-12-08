@@ -3,7 +3,7 @@ import "server-only";
 import type { PoolClient } from "pg";
 
 import type { Address } from "@/features/orders/address";
-import { classifyCartRow, EXHIBITION_LOCKED_SQL, ISSUE_MESSAGES } from "@/features/orders/cart-rules";
+import { BLOCKED_SQL, classifyCartRow, EXHIBITION_LOCKED_SQL, ISSUE_MESSAGES } from "@/features/orders/cart-rules";
 import { checkoutTotals, groupBySeller, type CartLine } from "@/features/orders/money";
 import { getMarketplaceSettings, getOpenCommissionSplit } from "@/features/orders/settings";
 import { recordOrderEvent, releaseArtworks, transitionSellerOrder } from "@/features/orders/transitions";
@@ -67,10 +67,11 @@ export async function createPendingOrder(
     seller_published: boolean | null;
     price: number | null;
     exhibition_locked: boolean;
+    blocked: boolean;
   }>(
     `select c.artwork_id, c.curator_user_id, a."userId" as seller_id, a.title, a."imageUrl" as image, a.status,
             a."isPublic" as is_public, p.published as seller_published, a.price_paise as price,
-            ${EXHIBITION_LOCKED_SQL} as exhibition_locked
+            ${EXHIBITION_LOCKED_SQL} as exhibition_locked, ${BLOCKED_SQL} as blocked
      from cart_items c
      join artworks a on a.id = c.artwork_id
      left join artist_profiles p on p."userId" = a."userId"
@@ -87,7 +88,7 @@ export async function createPendingOrder(
       issue: classifyCartRow(
         {
           artworkId: r.artwork_id,
-          artwork: { sellerId: r.seller_id, status: r.status, isPublic: r.is_public, sellerPublished: Boolean(r.seller_published), pricePaise: r.price, exhibitionLocked: r.exhibition_locked },
+          artwork: { sellerId: r.seller_id, status: r.status, isPublic: r.is_public, sellerPublished: Boolean(r.seller_published), pricePaise: r.price, exhibitionLocked: r.exhibition_locked, blocked: r.blocked },
         },
         buyer.id
       ),

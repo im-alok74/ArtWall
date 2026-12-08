@@ -8,6 +8,7 @@ import { db } from "@/lib/db/index";
 import { artworkOffers, artworks } from "@/lib/db/schema";
 import { getSessionUser } from "@/lib/session";
 import { enforcePolicy } from "@/features/orders/rate-limit";
+import { notBlocked } from "@/features/marketplace/not-blocked";
 import { purchasability } from "@/features/marketplace/purchasable";
 import { notifyUser } from "@/features/physical-wall/notifications";
 import {
@@ -131,7 +132,7 @@ export async function makeOffer(input: {
         isPublic: artworks.isPublic,
       })
       .from(artworks)
-      .where(eq(artworks.id, parsed.artworkId))
+      .where(and(eq(artworks.id, parsed.artworkId), notBlocked))
       .limit(1);
 
     if (!work || !work.isPublic) throw new PreconditionError("That artwork is not available.");
