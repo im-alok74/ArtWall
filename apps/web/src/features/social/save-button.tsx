@@ -33,7 +33,7 @@ export function SaveButton({ artworkId, title, initialSaved = false }: { artwork
         aria-pressed={saved}
         aria-label={saved ? `Remove ${title} from saved` : `Save ${title}`}
         title={saved ? "Saved" : "Save"}
-        className="text-muted-foreground hover:text-foreground shrink-0 transition-colors disabled:opacity-60"
+        className="text-muted-foreground hover:text-foreground -mr-3 inline-flex size-11 shrink-0 items-center justify-center transition-colors disabled:opacity-60"
       >
         <Heart aria-hidden className={`size-4 ${saved ? "fill-current" : ""}`} />
       </button>

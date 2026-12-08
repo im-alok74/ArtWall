@@ -48,14 +48,16 @@ export function ListingActions({
   const next = encodeURIComponent(`/artwork/${item.id}`);
 
   return (
-    <div className="mt-3 flex items-center justify-between gap-3 text-xs">
+    // Every control here is at least 44px tall (WCAG 2.5.8 asks 24, 44 is the
+    // comfortable thumb size), so the row sits closer to the card text.
+    <div className="mt-1 flex items-center justify-between gap-3 text-xs">
       {buyable ? (
         signedIn ? (
           <AddToCartButtons artworkId={item.id} />
         ) : (
           <Link
             href={`/sign-in?callbackUrl=${next}`}
-            className="font-medium tracking-wider uppercase underline-offset-4 hover:underline"
+            className="inline-flex min-h-11 items-center font-medium tracking-wider uppercase underline-offset-4 hover:underline"
           >
             Buy
           </Link>
@@ -66,7 +68,7 @@ export function ListingActions({
         // a weighted demand signal, so this is how the threshold is reached).
         <Link
           href={`/artwork/${item.id}`}
-          className="text-muted-foreground hover:text-foreground tracking-wider uppercase transition-colors"
+          className="text-muted-foreground hover:text-foreground inline-flex min-h-11 items-center tracking-wider uppercase transition-colors"
         >
           {onExhibition ? "Inquire" : "View"}
         </Link>
@@ -79,7 +81,7 @@ export function ListingActions({
           href={`/sign-in?callbackUrl=${next}`}
           aria-label="Sign in to save"
           title="Sign in to save"
-          className="text-muted-foreground hover:text-foreground shrink-0 transition-colors"
+          className="text-muted-foreground hover:text-foreground -mr-3 inline-flex size-11 shrink-0 items-center justify-center transition-colors"
         >
           <Heart aria-hidden className="size-4" />
         </Link>
