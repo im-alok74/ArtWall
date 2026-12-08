@@ -64,12 +64,12 @@ export default async function ArtistsPage() {
                   </div>
                 </div>
                 {artist.location && (
-                  <p className="text-muted-foreground mt-6 inline-flex items-center gap-2 text-sm">
+                  <p className="text-muted-foreground mt-6 flex items-center gap-2 text-sm">
                     <MapPin className="text-ember size-4" />
                     {artist.location}
                   </p>
                 )}
-                <span className="mt-6 inline-flex items-center gap-2 text-sm font-medium">
+                <span className="mt-4 flex w-fit items-center gap-2 text-sm font-medium">
                   Visit profile{" "}
                   <ArrowUpRight className="size-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                 </span>
