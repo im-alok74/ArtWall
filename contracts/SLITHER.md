@@ -1,0 +1,78 @@
+# Slither triage (all seven contracts)
+
+Run 2026-12-08, Slither (pip `slither-analyzer`) with solc 0.8.24 over `ArtworkRegistry`,
+`WallRegistry`, `ExhibitionManager`, `RevenueDistributor`, `MerkleVerifier`, `ArtwallCOA`
+(and the shared `ArtwallUpgradeable`), OpenZeppelin and tests filtered out. Raw output:
+`slither-report.json`. First pass: 18 results; after fixes below: 13 (0 High).
+
+Reproduce (Docker; Slither shells out to `forge` when it sees `foundry.toml`, so run it
+on a copy without that file and pass remappings):
+
+```
+slither src/_All.sol --compile-force-framework solc \
+  --solc-remaps '@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/ forge-std/=lib/forge-std/src/' \
+  --filter-paths 'lib|test|script|_All' --json slither-report.json
+```
+where `_All.sol` just imports the six contracts.
+
+## Fixed
+
+| Finding | Fix |
+|---|---|
+| reentrancy-no-eth / -benign / -events in `RevenueDistributor.recordSettlement` | State and event are written before the single external call (`wallRegistry.recordSale`), and the function is `nonReentrant`. |
+| uninitialized-local `paid` in `distribute` | Initialised explicitly (it was already zero; clarity only). |
+| unindexed-event-address (2) | `MerkleVerifierUpdated`, `RegistriesUpdated` addresses indexed. |
+
+## Accepted, with reason
+
+| Finding | Why it stays |
+|---|---|
+| unused-return `ExhibitionManager.scheduleExhibition` ignores `wallRegistry.recordExhibition` | The return is the new counter; scheduling does not need it. The call reverts on failure, so nothing is lost. |
+| timestamp (6) | Deadlines, expiry, mint-cap period, upgrade timelock and attestation expiry. Miner drift of seconds is immaterial against windows of hours to days. |
+| low-level-calls `RevenueDistributor._send` | Intentional push payment with the failure reverting the whole sale (documented in the contract). |
+| missing-inheritance (2), naming-convention (2), cyclomatic-complexity | Informational; `__gap` and `__X_init` follow OpenZeppelin naming. |
+
+## Echidna (property fuzzing)
+
+Harness: `echidna/EchidnaDistributor.sol`, config `echidna/echidna.yaml`. Five properties over
+`distribute` and `recordSettlement`: distributor holds no funds, every wei reaches a recipient,
+settled total matches, royalty floor never bypassed, wall counter never exceeds settled total.
+
+- Result: all 5 pass on the real contracts (10,020 calls, 14,260 unique instructions).
+- Mutation check: with the secondary-sale royalty check disabled, `echidna_royalty_floor_never_bypassed`
+  fails. The first version of the harness did NOT (raw uint16 shares almost never summed to 10,000, so
+  settlements rarely ran); shares are now bounded so every call reaches the contract.
+- Run was `--test-limit 10000 --workers 1` (Docker memory limit). The config default of 100,000 was not run.
+
+Reproduce: `echidna echidna/EchidnaDistributor.sol --contract EchidnaDistributor --config echidna/echidna.yaml`
+(needs solc 0.8.24 via solc-select; rename `foundry.toml` so crytic-compile uses the remap in the config).
+
+## Upgrade storage layout (Phase 1 vs `d98faec`)
+
+`forge inspect <C> storage-layout` on the five proxied contracts at the pre-Phase-1 commit and at HEAD,
+types compared with AST ids stripped. Result: no existing variable moved or changed type in
+ArtworkRegistry, WallRegistry, RevenueDistributor, ExhibitionManager or MerkleVerifier; every new
+variable is appended after the old ones. The base contract's two new slots (`dailyWriteCap`,
+`writesOnDay`) came out of `__gap` (48 -> 46), so derived state still starts at slot 51.
+This is a manual diff, not the OpenZeppelin upgrades plugin; nothing is deployed yet, so it protects
+only a future upgrade from this layout.
+
+## Gas (forge test --gas-report, median)
+
+| Function | Median gas |
+|---|---|
+| `ArtworkRegistry.registerArtwork` | 214,305 |
+| `ArtworkRegistry.registerWithProof` | 24,049 (3 samples, mostly reverts; success path ~230k) |
+| `ArtworkRegistry.transferOwnership` | 46,985 |
+| `RevenueDistributor.recordSettlement` | 260,559 |
+| `RevenueDistributor.distribute` | 359,019 |
+| `WallRegistry.recordSale` | 54,651 |
+| `WallRegistry.registerSlot` | 101,200 |
+| `ExhibitionManager.scheduleExhibition` | 135,271 |
+
+All fit comfortably in a block; on Base a settlement record is cents at typical L2 prices.
+
+## Not covered
+
+Aderyn (no install route: npm package 404, release downloads withdrawn), the 100,000-call Echidna run
+and an external audit are still outstanding.

@@ -103,7 +103,7 @@ contract RevenueDistributor is ArtwallUpgradeable, ReentrancyGuard {
     event SettlementRecorded(
         bytes32 indexed saleId, uint256 indexed artworkTokenId, uint256 amountMinor, SaleType saleType, uint256 wallSlotId
     );
-    event RegistriesUpdated(address artworkRegistry, address wallRegistry);
+    event RegistriesUpdated(address indexed artworkRegistry, address indexed wallRegistry);
 
     event Distributed(bytes32 indexed saleId, uint256 indexed artworkTokenId, uint256 totalAmount);
     event Paid(bytes32 indexed saleId, address indexed to, uint256 amount);
@@ -170,7 +170,7 @@ contract RevenueDistributor is ArtwallUpgradeable, ReentrancyGuard {
         totalDistributed += msg.value;
         emit Distributed(saleId, artworkTokenId, msg.value);
 
-        uint256 paid;
+        uint256 paid = 0;
         paid += _pay(saleId, split.artist, (msg.value * split.artistBps) / BPS_DENOMINATOR);
         paid += _pay(saleId, split.wallOwner, (msg.value * split.wallOwnerBps) / BPS_DENOMINATOR);
         paid += _pay(saleId, split.curator, (msg.value * split.curatorBps) / BPS_DENOMINATOR);
@@ -206,7 +206,7 @@ contract RevenueDistributor is ArtwallUpgradeable, ReentrancyGuard {
         SaleType saleType,
         uint256 wallSlotId,
         SplitBps calldata bps
-    ) external whenNotPaused onlyOperator {
+    ) external whenNotPaused onlyOperator nonReentrant {
         if (_distributions[saleId].exists || _settlements[saleId].exists) revert SaleAlreadyDistributed(saleId);
         if (amountMinor == 0) revert ZeroAmount();
         if (address(artworkRegistry) == address(0)) revert RegistriesNotSet();
@@ -223,14 +223,15 @@ contract RevenueDistributor is ArtwallUpgradeable, ReentrancyGuard {
             }
         }
 
+        uint16 slotShare;
         if (wallSlotId != 0) {
-            WallRegistry.Slot memory slot = wallRegistry.getSlot(wallSlotId); // reverts if unknown
-            if (bps.wallOwnerBps > slot.revenueShareBps) revert WallShareAboveSlot(bps.wallOwnerBps, slot.revenueShareBps);
-            wallRegistry.recordSale(wallSlotId, amountMinor);
+            slotShare = wallRegistry.getSlot(wallSlotId).revenueShareBps; // view; reverts if unknown
+            if (bps.wallOwnerBps > slotShare) revert WallShareAboveSlot(bps.wallOwnerBps, slotShare);
         } else if (bps.wallOwnerBps != 0) {
             revert WallShareWithoutSlot(bps.wallOwnerBps);
         }
 
+        // Effects before the one external call (checks-effects-interactions).
         _settlements[saleId] = Settlement({
             artworkTokenId: artworkTokenId,
             amountMinor: amountMinor,
@@ -241,6 +242,8 @@ contract RevenueDistributor is ArtwallUpgradeable, ReentrancyGuard {
         });
         totalSettledMinor += amountMinor;
         emit SettlementRecorded(saleId, artworkTokenId, amountMinor, saleType, wallSlotId);
+
+        if (wallSlotId != 0) wallRegistry.recordSale(wallSlotId, amountMinor);
     }
 
     function getSettlement(bytes32 saleId) external view returns (Settlement memory) {
