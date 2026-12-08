@@ -102,6 +102,7 @@ Then discard `DEPLOYER_PRIVATE_KEY`.
 | `ARTWORK_REGISTRY_ADDRESS` | from `84532.json` |
 | `REVENUE_DISTRIBUTOR_ADDRESS` | from `84532.json` |
 | `CHAIN_OPERATOR_PRIVATE_KEY` | the operator key (testnet only) |
+| `CHAIN_INDEX_START_BLOCK` | block number of the deploy (the indexer starts here; get it from the `DeployAll` receipt) |
 | `CHAIN_OUTBOX_ENABLED` | `true` (last, after everything above) |
 | `CHAIN_DEFAULT_ROYALTY_BPS` | optional, default `400` |
 
@@ -128,6 +129,21 @@ A settlement can fail once with `UnknownArtwork` if it is submitted before its
 `artwork_register` is mined; it retries with backoff and succeeds. Anything still
 `dead` is a real problem: read `last_error`.
 
+### Event indexer
+
+`/api/cron/chain-indexer` (every 5 minutes) reads confirmed logs from the registry and
+distributor and writes `provenance_events` rows (`registered`, `settled`,
+`transferred`, `metadata_updated`, `status_changed`). It reads only blocks 3 deep, keeps
+its place in `chain_index_cursor`, and re-reading a block inserts nothing (unique on
+`tx_hash, log_index`). After step 4:
+
+1. `curl -H "Authorization: Bearer $CRON_SECRET" https://<staging>/api/cron/chain-indexer`
+   - expect `{"inserted": 2, ...}` for one sale; `skipped: "chain not configured"` means
+     `CHAIN_INDEX_START_BLOCK` or an address is missing.
+2. `select event_type, tx_hash, log_index from provenance_events where log_index is not null;`
+3. Only tokens the outbox registered are indexed (it maps the token back to the artwork
+   through the outbox row); other tokens are skipped, and `skipped` counts them.
+
 ## 8. Stop / roll back
 
 | Situation | Action |
@@ -140,11 +156,12 @@ A settlement can fail once with `UnknownArtwork` if it is submitted before its
 ## Known gaps (do not treat as mainnet-ready)
 
 - Operator key is an environment variable; the KMS signer (D-6) is not built.
-- No event indexer: confirmed rows do not yet fill `provenance_events`.
+- The indexer reads a fixed 3-block depth and does not detect a deeper reorg; fine on Base, revisit before mainnet.
 - No Blockchain Admin console (queue view, retry, pause button).
 - Settlement is primary-sale only; wall share, secondary sales and buyer ownership
-  transfer are not wired. The release/enqueue path has unit tests but has not been
-  run against a database.
+  transfer are not wired. The outbox store and the indexer ran against a real
+  Postgres and the real contracts on Anvil (`indexer.db.test.ts`); the escrow release
+  path that enqueues the writes has not been run against a database.
 - Slither/Aderyn/Echidna, the formal OZ upgrade-layout check and a gas report are
   not done. No external audit.
 - This runbook has not been executed against Base Sepolia. The commands match

@@ -58,6 +58,12 @@ export const JOBS = [
     note: "Drains chain_outbox: submits queued on-chain writes, confirms them, retries with backoff.",
   },
   {
+    name: "chain-indexer",
+    path: "/api/cron/chain-indexer",
+    schedule: "*/5 * * * *",
+    note: "Reads confirmed on-chain events into provenance_events (cursor-based, idempotent).",
+  },
+  {
     name: "reconcile-mints",
     path: "/api/blockchain/cron/reconcile-mints",
     schedule: "45 1 * * *",

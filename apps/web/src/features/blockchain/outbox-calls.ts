@@ -38,6 +38,7 @@ export const settlementPayload = z.object({
 });
 
 export const artworkRegisterPayload = z.object({
+  artworkId: z.string().optional(), // off-chain id; read by the indexer, never sent to the chain
   tokenId: uint,
   owner: addr,
   metadataHash: hex32,

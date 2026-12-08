@@ -56,6 +56,7 @@ export function buildSaleChainWrites(item: SaleItem, royaltyBps: number): Outbox
   const tokenId = tokenIdFor(item.artworkId);
   const artist = pseudonymAddress(item.sellerId);
   const register = {
+    artworkId: item.artworkId, // lets the indexer map the on-chain token back to the artwork
     tokenId,
     owner: artist,
     metadataHash: metadataHashFor(item.artworkId, item.title),
