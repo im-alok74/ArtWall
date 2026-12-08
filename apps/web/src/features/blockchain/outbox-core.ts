@@ -1,0 +1,148 @@
+/**
+ * Chain outbox state machine (audit Phase 3). Pure: the store and the chain are
+ * injected, so every failure mode below is unit-tested without a database or an
+ * RPC. The Drizzle store lives in outbox-store.ts.
+ *
+ *   pending --submit ok--> submitted --receipt+depth--> confirmed
+ *      |  \--AlreadyApplied------------------------------> confirmed
+ *      |  \--submit fails--> pending (backoff) ... --max attempts--> dead
+ *   submitted --reverted--> dead      submitted --lost/reorged--> pending
+ *
+ * Nothing is lost if the process dies at any arrow: rows are durable, a claim
+ * goes stale and is re-taken, and re-submitting an already-applied write is a
+ * success (the contract's own single-use check answers it), never a duplicate.
+ */
+
+export type OutboxStatus = "pending" | "submitted" | "confirmed" | "dead";
+
+export interface OutboxRow {
+  id: string;
+  idempotencyKey: string;
+  kind: string;
+  payload: unknown;
+  status: OutboxStatus;
+  attempts: number;
+  txHash: string | null;
+  submittedAt: Date | null;
+}
+
+export interface OutboxStore {
+  /** Take up to `limit` pending rows due at `now` (stale claims included). */
+  claimDue(now: Date, limit: number): Promise<OutboxRow[]>;
+  listSubmitted(limit: number): Promise<OutboxRow[]>;
+  markSubmitted(id: string, txHash: string, now: Date): Promise<void>;
+  markConfirmed(id: string, now: Date, blockNumber: number | null): Promise<void>;
+  /** Back to pending with a retry time; `attempts` is the new total. */
+  markRetry(id: string, attempts: number, nextAttemptAt: Date, error: string): Promise<void>;
+  markDead(id: string, attempts: number, error: string): Promise<void>;
+}
+
+export type Receipt = { status: "success" | "reverted"; blockNumber: number };
+
+export interface OutboxChain {
+  /** Broadcast the write; returns the tx hash. Throws AlreadyAppliedError if the chain already has it. */
+  submit(row: OutboxRow): Promise<string>;
+  /** null = not mined (yet, or dropped). */
+  receipt(txHash: string): Promise<Receipt | null>;
+  blockNumber(): Promise<number>;
+}
+
+/** The contract rejected the write because that id is already recorded. */
+export class AlreadyAppliedError extends Error {
+  constructor(message = "already applied on chain") {
+    super(message);
+    this.name = "AlreadyAppliedError";
+  }
+}
+
+export interface OutboxOptions {
+  maxAttempts: number;
+  /** Blocks on top of the receipt before a row counts as confirmed (reorg safety). */
+  confirmations: number;
+  /** A submitted row with no receipt for this long is treated as dropped and re-queued. */
+  lostAfterMs: number;
+  batch: number;
+}
+
+export const DEFAULT_OUTBOX_OPTIONS: OutboxOptions = {
+  maxAttempts: 8,
+  confirmations: 3,
+  lostAfterMs: 15 * 60_000,
+  batch: 25,
+};
+
+/** 30s, 1m, 2m ... capped at 1h. */
+export function backoffMs(attempts: number): number {
+  return Math.min(30_000 * 2 ** Math.max(0, attempts - 1), 3_600_000);
+}
+
+export interface OutboxRunResult {
+  submitted: number;
+  confirmed: number;
+  retried: number;
+  dead: number;
+  requeued: number;
+}
+
+export async function runOutbox(
+  store: OutboxStore,
+  chain: OutboxChain,
+  now: Date,
+  options: Partial<OutboxOptions> = {},
+): Promise<OutboxRunResult> {
+  const o = { ...DEFAULT_OUTBOX_OPTIONS, ...options };
+  const r: OutboxRunResult = { submitted: 0, confirmed: 0, retried: 0, dead: 0, requeued: 0 };
+
+  // 1. Submit what is due.
+  for (const row of await store.claimDue(now, o.batch)) {
+    try {
+      const txHash = await chain.submit(row);
+      await store.markSubmitted(row.id, txHash, now);
+      r.submitted++;
+    } catch (err) {
+      if (err instanceof AlreadyAppliedError) {
+        await store.markConfirmed(row.id, now, null);
+        r.confirmed++;
+        continue;
+      }
+      const attempts = row.attempts + 1;
+      const message = err instanceof Error ? err.message : String(err);
+      if (attempts >= o.maxAttempts) {
+        await store.markDead(row.id, attempts, message);
+        r.dead++;
+      } else {
+        await store.markRetry(row.id, attempts, new Date(now.getTime() + backoffMs(attempts)), message);
+        r.retried++;
+      }
+    }
+  }
+
+  // 2. Track submitted rows to confirmation.
+  const submitted = await store.listSubmitted(o.batch);
+  if (submitted.length === 0) return r;
+  const head = await chain.blockNumber();
+  for (const row of submitted) {
+    if (!row.txHash) continue;
+    const receipt = await chain.receipt(row.txHash);
+    if (!receipt) {
+      const age = row.submittedAt ? now.getTime() - row.submittedAt.getTime() : 0;
+      if (age >= o.lostAfterMs) {
+        // Dropped from the mempool or reorged out: queue it again. Re-submission is
+        // safe because an id already on chain answers AlreadyApplied.
+        await store.markRetry(row.id, row.attempts, now, "no receipt; re-queued");
+        r.requeued++;
+      }
+      continue;
+    }
+    if (receipt.status === "reverted") {
+      await store.markDead(row.id, row.attempts + 1, `tx ${row.txHash} reverted`);
+      r.dead++;
+      continue;
+    }
+    if (head - receipt.blockNumber >= o.confirmations) {
+      await store.markConfirmed(row.id, now, receipt.blockNumber);
+      r.confirmed++;
+    }
+  }
+  return r;
+}
