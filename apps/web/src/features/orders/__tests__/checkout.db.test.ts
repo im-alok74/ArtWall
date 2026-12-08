@@ -237,6 +237,22 @@ describe("multi-seller checkout and the shared webhook", () => {
     expect(rp.orders.length).toBe(before);
   });
 
+  it("a retry with the same key and a corrected address ships to the corrected address", async () => {
+    const a = await artist();
+    const buyer = await makeUser();
+    const key = tid("key");
+    const first = await startCheckout(buyer, [a.art], key);
+    const fixed = { ...address, line1: "99 Corrected Lane", phone: "9123456780" };
+    const again = await placeCheckout({ address: fixed, idempotencyKey: key });
+    expect(again.ok && again.data.orderId).toBe(first.id);
+    const [row] = await q<{ shipping_address: { line1: string }; buyer_phone: string }>(
+      `select shipping_address, buyer_phone from orders where id = $1`,
+      [first.id]
+    );
+    expect(row.shipping_address.line1).toBe("99 Corrected Lane");
+    expect(row.buyer_phone).toBe("9123456780");
+  });
+
   it("capture settles every sub-order, holds escrow per seller, balances the ledger; redelivery is a no-op", async () => {
     const a = await artist(500_000);
     const b = await artist(120_000);
