@@ -7,8 +7,8 @@ import { saveArtwork, unsaveArtwork } from "./actions";
 
 /**
  * The heart on a listing card.
- * ponytail: cards do not load the viewer's saved set, so it starts unfilled even
- * for a saved work (saving again is a no-op); pass `initialSaved` if lists load it.
+ * Home passes `initialSaved` from the viewer's saved set. ponytail: that set is
+ * capped at 100, so older saves still start unfilled (saving again is a no-op).
  */
 export function SaveButton({ artworkId, title, initialSaved = false }: { artworkId: string; title: string; initialSaved?: boolean }) {
   const [saved, setSaved] = useState(initialSaved);

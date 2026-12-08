@@ -34,9 +34,12 @@ export function ListingActions({
   item,
   signedIn,
   thresholdCrossed = false,
+  saved = false,
 }: {
   item: MarketplaceItem;
   signedIn: boolean;
+  /** The viewer already saved this work. */
+  saved?: boolean;
   /** From the demand aggregate. The boolean only — never the score (§44). */
   thresholdCrossed?: boolean;
 }) {
@@ -75,7 +78,7 @@ export function ListingActions({
       )}
 
       {signedIn ? (
-        <SaveButton artworkId={item.id} title={item.title} />
+        <SaveButton artworkId={item.id} title={item.title} initialSaved={saved} />
       ) : (
         <Link
           href={`/sign-in?callbackUrl=${next}`}

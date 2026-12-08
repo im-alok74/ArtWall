@@ -90,7 +90,7 @@ export default async function ExhibitionsPage() {
                 {item.status === "published" && (
                   <Link
                     href={`/exhibitions/${item.id}`}
-                    className="text-studio-accent mt-2 inline-block text-xs hover:underline"
+                    className="text-studio-accent inline-flex min-h-9 items-center text-xs hover:underline"
                   >
                     Public page →
                   </Link>

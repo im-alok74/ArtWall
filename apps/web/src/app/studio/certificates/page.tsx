@@ -93,17 +93,17 @@ export default async function CertificatesPage() {
                   <p className="text-studio-muted mt-1 font-mono text-xs">
                     {item.metadataHash.slice(0, 16)}…
                   </p>
-                  <div className="mt-3 flex gap-2">
+                  <div className="mt-3 flex flex-wrap gap-x-4">
                     <a
                       href={`/verify/${item.metadataHash}`}
-                      className="text-studio-accent text-xs hover:underline"
+                      className="text-studio-accent inline-flex min-h-9 items-center text-xs hover:underline"
                     >
                       Verify page →
                     </a>
                     <a
                       href={`/api/coa/${item.id}/pdf`}
                       download={`COA-${item.id}.pdf`}
-                      className="text-studio-accent text-xs hover:underline"
+                      className="text-studio-accent inline-flex min-h-9 items-center text-xs hover:underline"
                     >
                       Download certificate PDF
                     </a>

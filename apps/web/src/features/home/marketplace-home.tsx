@@ -15,6 +15,7 @@ import {
 import type { MarketplaceItem } from "@/features/marketplace/actions";
 import { cachedDiscover } from "@/features/marketplace/catalog-page";
 import { cachedCatalog } from "@/lib/catalog-cache";
+import { listSavedArtworks } from "@/features/social/actions";
 
 /**
  * The marketplace homepage, per docs/archive/plans/CHANGES-PLAN.md §2.
@@ -107,6 +108,12 @@ export async function MarketplaceHome({ signedIn }: { signedIn: boolean }) {
     ...firstPage.items,
   ].map((item) => item.id));
 
+  // The viewer's saved works, so a saved heart renders filled on first paint.
+  // ponytail: listSavedArtworks caps at 100; past that, older saves show unfilled.
+  const saved = new Set(
+    signedIn ? (await listSavedArtworks()).map((a) => a.id) : []
+  );
+
   return (
     <div className="bg-background">
       {/* Real work behind the copy: the slides carry the editorial text, the
@@ -133,6 +140,7 @@ export async function MarketplaceHome({ signedIn }: { signedIn: boolean }) {
           }
           signedIn={signedIn}
           crossed={crossed}
+          saved={saved}
           priority
         />
         <Rail
@@ -154,6 +162,7 @@ export async function MarketplaceHome({ signedIn }: { signedIn: boolean }) {
           href="/discover"
           items={favorited}
           crossed={crossed}
+          saved={saved}
           empty="Nothing saved recently yet. Works appear here as collectors start following them."
           signedIn={signedIn}
         />
@@ -166,6 +175,7 @@ export async function MarketplaceHome({ signedIn }: { signedIn: boolean }) {
                 item={todaysPick}
                 signedIn={signedIn}
                 thresholdCrossed={crossed.has(todaysPick.id)}
+                saved={saved.has(todaysPick.id)}
               />
             </div>
           ) : (
@@ -208,6 +218,7 @@ function Wide({
   fallbackNote,
   signedIn,
   crossed,
+  saved,
   priority = false,
 }: {
   eyebrow: string;
@@ -219,6 +230,8 @@ function Wide({
   signedIn: boolean;
   /** Ids whose demand threshold has crossed — the boolean fact only (§44). */
   crossed: Set<string>;
+  /** The viewer's saved work ids. */
+  saved: Set<string>;
   priority?: boolean;
 }) {
   return (
@@ -252,6 +265,7 @@ function Wide({
                 item={item}
                 signedIn={signedIn}
                 thresholdCrossed={crossed.has(item.id)}
+                saved={saved.has(item.id)}
               />
             </div>
           ))}

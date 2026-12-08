@@ -82,7 +82,7 @@ export default async function ArtworksPage() {
                     </p>
                   )}
                   <div className="flex flex-wrap items-center gap-4">
-                    <Link href={`/studio/artworks/${item.id}/edit`} className="text-studio-ink text-sm underline">
+                    <Link href={`/studio/artworks/${item.id}/edit`} className="text-studio-ink inline-flex min-h-11 items-center text-sm underline">
                       Edit
                     </Link>
                     <DeleteArtworkButton id={item.id} title={item.title} />
