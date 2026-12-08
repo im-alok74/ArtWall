@@ -33,14 +33,23 @@ contract WallRegistry is ArtwallUpgradeable {
     ///      commission_policies; this just bounds a misconfiguration.
     uint16 public constant MAX_REVENUE_SHARE_BPS = 5000; // 50%
 
+    /// @dev Phase 1: per-slot sales counters. Monotonic: only ever increase.
+    struct SlotStats {
+        uint32 salesCount;
+        uint256 revenueMinor; // gross sale value in the settlement unit (paise)
+    }
+
     mapping(uint256 => Slot) private _slots;
     uint256 public totalSlots;
+    mapping(uint256 => SlotStats) private _stats;
 
     event SlotRegistered(uint256 indexed slotId, bytes32 indexed venueId, address indexed ownerWallet);
     event SlotOwnerUpdated(uint256 indexed slotId, address indexed from, address indexed to);
     event SlotRevenueShareUpdated(uint256 indexed slotId, uint16 revenueShareBps);
     event SlotActiveUpdated(uint256 indexed slotId, bool active);
     event ExhibitionCounted(uint256 indexed slotId, uint32 total);
+    event SlotDimensionsUpdated(uint256 indexed slotId, uint32 widthMm, uint32 heightMm);
+    event SaleRecorded(uint256 indexed slotId, uint256 amountMinor, uint32 salesCount);
 
     error SlotAlreadyExists(uint256 slotId);
     error UnknownSlot(uint256 slotId);
@@ -58,7 +67,7 @@ contract WallRegistry is ArtwallUpgradeable {
         uint32 widthMm,
         uint32 heightMm,
         uint16 revenueShareBps
-    ) external whenNotPaused onlyOperator {
+    ) external whenNotPaused onlyOperator rateLimited {
         if (_slots[slotId].exists) revert SlotAlreadyExists(slotId);
         if (ownerWallet == address(0)) revert ZeroAddress();
         if (revenueShareBps > MAX_REVENUE_SHARE_BPS) revert ShareAboveCap(revenueShareBps);
@@ -106,11 +115,36 @@ contract WallRegistry is ArtwallUpgradeable {
 
     /// @notice Bump the slot's lifetime exhibition counter. Called by
     ///         ExhibitionManager, which holds OPERATOR_ROLE here.
-    function recordExhibition(uint256 slotId) external whenNotPaused onlyOperator returns (uint32) {
+    function recordExhibition(uint256 slotId) external whenNotPaused onlyOperator rateLimited returns (uint32) {
         Slot storage s = _requireSlot(slotId);
         s.exhibitionCount += 1;
         emit ExhibitionCounted(slotId, s.exhibitionCount);
         return s.exhibitionCount;
+    }
+
+    /// @notice A wall can be re-measured; counters, owner and share stay.
+    function updateSlot(uint256 slotId, uint32 widthMm, uint32 heightMm) external whenNotPaused onlyOperator rateLimited {
+        Slot storage s = _requireSlot(slotId);
+        require(widthMm > 0 && heightMm > 0, "dimensions must be nonzero");
+        s.widthMm = widthMm;
+        s.heightMm = heightMm;
+        emit SlotDimensionsUpdated(slotId, widthMm, heightMm);
+    }
+
+    /// @notice Count a sale of a work exhibited on this slot. Called by
+    ///         RevenueDistributor (OPERATOR_ROLE here); counters never
+    ///         decrease.
+    function recordSale(uint256 slotId, uint256 amountMinor) external whenNotPaused onlyOperator rateLimited {
+        _requireSlot(slotId);
+        SlotStats storage st = _stats[slotId];
+        st.salesCount += 1;
+        st.revenueMinor += amountMinor;
+        emit SaleRecorded(slotId, amountMinor, st.salesCount);
+    }
+
+    function slotStats(uint256 slotId) external view returns (SlotStats memory) {
+        _requireSlot(slotId);
+        return _stats[slotId];
     }
 
     function getSlot(uint256 slotId) external view returns (Slot memory) {

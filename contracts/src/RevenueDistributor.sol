@@ -3,6 +3,8 @@ pragma solidity ^0.8.24;
 
 import {ArtwallUpgradeable} from "./ArtwallUpgradeable.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {ArtworkRegistry} from "./ArtworkRegistry.sol";
+import {WallRegistry} from "./WallRegistry.sol";
 
 /**
  * @title RevenueDistributor
@@ -56,6 +58,31 @@ contract RevenueDistributor is ArtwallUpgradeable, ReentrancyGuard {
         bool exists;
     }
 
+    enum SaleType {
+        Primary,
+        Secondary
+    }
+
+    /// @dev Phase 1 / D-1: a settlement RECORD. The INR settlement happens
+    ///      off-chain (Razorpay + ledger); this stores that it happened and
+    ///      how it was split, with no funds moving. `amountMinor` is paise.
+    struct Settlement {
+        uint256 artworkTokenId;
+        uint256 amountMinor;
+        uint64 at;
+        SaleType saleType;
+        uint256 wallSlotId; // 0 = not sold off a wall
+        bool exists;
+    }
+
+    struct SplitBps {
+        uint16 platformBps;
+        uint16 artistBps;
+        uint16 wallOwnerBps;
+        uint16 curatorBps;
+        uint16 originalArtistBps;
+    }
+
     uint16 private constant BPS_DENOMINATOR = 10_000;
 
     /// @dev §118 rate/amount cap. Admin-tunable because a sensible ceiling is
@@ -66,6 +93,17 @@ contract RevenueDistributor is ArtwallUpgradeable, ReentrancyGuard {
     /// @notice Immutable per-artwork price history (rule 29).
     mapping(uint256 => uint256[]) private _priceHistory;
     uint256 public totalDistributed;
+
+    // --- Phase 1 additions (appended) ---
+    ArtworkRegistry public artworkRegistry;
+    WallRegistry public wallRegistry;
+    mapping(bytes32 => Settlement) private _settlements;
+    uint256 public totalSettledMinor;
+
+    event SettlementRecorded(
+        bytes32 indexed saleId, uint256 indexed artworkTokenId, uint256 amountMinor, SaleType saleType, uint256 wallSlotId
+    );
+    event RegistriesUpdated(address artworkRegistry, address wallRegistry);
 
     event Distributed(bytes32 indexed saleId, uint256 indexed artworkTokenId, uint256 totalAmount);
     event Paid(bytes32 indexed saleId, address indexed to, uint256 amount);
@@ -78,6 +116,12 @@ contract RevenueDistributor is ArtwallUpgradeable, ReentrancyGuard {
     error ValueMismatch(uint256 sent, uint256 expected);
     error PayoutFailed(address to, uint256 amount);
     error ZeroAmount();
+    error RegistriesNotSet();
+    error ZeroAddress();
+    error UnknownArtwork(uint256 tokenId);
+    error RoyaltyBelowMinimum(uint16 originalArtistBps, uint96 requiredBps);
+    error WallShareAboveSlot(uint16 wallOwnerBps, uint16 slotBps);
+    error WallShareWithoutSlot(uint16 wallOwnerBps);
 
     /// @dev OZ's non-upgradeable ReentrancyGuard sets `_status = NOT_ENTERED`
     ///      in its constructor, which a proxy's storage never sees — so
@@ -109,7 +153,7 @@ contract RevenueDistributor is ArtwallUpgradeable, ReentrancyGuard {
         onlyOperator
         nonReentrant
     {
-        if (_distributions[saleId].exists) revert SaleAlreadyDistributed(saleId);
+        if (_distributions[saleId].exists || _settlements[saleId].exists) revert SaleAlreadyDistributed(saleId);
         if (msg.value == 0) revert ZeroAmount();
         if (maxSaleValue != 0 && msg.value > maxSaleValue) revert AmountAboveCap(msg.value, maxSaleValue);
 
@@ -138,6 +182,71 @@ contract RevenueDistributor is ArtwallUpgradeable, ReentrancyGuard {
             if (split.platform == address(0)) revert PayoutFailed(address(0), platformAmount);
             _send(saleId, split.platform, platformAmount);
         }
+    }
+
+    function setRegistries(address artworkRegistry_, address wallRegistry_) external onlyAdmin {
+        if (artworkRegistry_ == address(0) || wallRegistry_ == address(0)) revert ZeroAddress();
+        artworkRegistry = ArtworkRegistry(artworkRegistry_);
+        wallRegistry = WallRegistry(wallRegistry_);
+        emit RegistriesUpdated(artworkRegistry_, wallRegistry_);
+    }
+
+    /**
+     * @notice Record an off-chain INR settlement and its split. No funds move.
+     * @dev Policy is checked against the registries, not trusted from the
+     *      caller: the artwork must exist; a Secondary sale must give the
+     *      original artist at least the registry's royalty bps; a wall share
+     *      must not exceed the slot's configured share and needs a slot.
+     *      `saleId` is single-use across `distribute` and this function.
+     */
+    function recordSettlement(
+        bytes32 saleId,
+        uint256 artworkTokenId,
+        uint256 amountMinor,
+        SaleType saleType,
+        uint256 wallSlotId,
+        SplitBps calldata bps
+    ) external whenNotPaused onlyOperator {
+        if (_distributions[saleId].exists || _settlements[saleId].exists) revert SaleAlreadyDistributed(saleId);
+        if (amountMinor == 0) revert ZeroAmount();
+        if (address(artworkRegistry) == address(0)) revert RegistriesNotSet();
+
+        uint256 sum = uint256(bps.platformBps) + bps.artistBps + bps.wallOwnerBps + bps.curatorBps
+            + bps.originalArtistBps;
+        if (sum != BPS_DENOMINATOR) revert BpsMustSumTo10000(sum);
+
+        if (!artworkRegistry.exists(artworkTokenId)) revert UnknownArtwork(artworkTokenId);
+        if (saleType == SaleType.Secondary) {
+            ArtworkRegistry.Artwork memory a = artworkRegistry.getArtwork(artworkTokenId);
+            if (a.royaltyReceiver != address(0) && bps.originalArtistBps < a.royaltyBps) {
+                revert RoyaltyBelowMinimum(bps.originalArtistBps, a.royaltyBps);
+            }
+        }
+
+        if (wallSlotId != 0) {
+            WallRegistry.Slot memory slot = wallRegistry.getSlot(wallSlotId); // reverts if unknown
+            if (bps.wallOwnerBps > slot.revenueShareBps) revert WallShareAboveSlot(bps.wallOwnerBps, slot.revenueShareBps);
+            wallRegistry.recordSale(wallSlotId, amountMinor);
+        } else if (bps.wallOwnerBps != 0) {
+            revert WallShareWithoutSlot(bps.wallOwnerBps);
+        }
+
+        _settlements[saleId] = Settlement({
+            artworkTokenId: artworkTokenId,
+            amountMinor: amountMinor,
+            at: uint64(block.timestamp),
+            saleType: saleType,
+            wallSlotId: wallSlotId,
+            exists: true
+        });
+        totalSettledMinor += amountMinor;
+        emit SettlementRecorded(saleId, artworkTokenId, amountMinor, saleType, wallSlotId);
+    }
+
+    function getSettlement(bytes32 saleId) external view returns (Settlement memory) {
+        Settlement memory s = _settlements[saleId];
+        if (!s.exists) revert UnknownSale(saleId);
+        return s;
     }
 
     function getDistribution(bytes32 saleId) external view returns (Distribution memory) {
