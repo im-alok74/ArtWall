@@ -3,6 +3,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { actAs } from "@/test/db-setup";
 import { makeUser, purgeTestData, q, tid } from "@/test/fixtures";
 import { createArtwork, setArtworkPublic } from "@/app/actions/artworks";
+import { DECLARATION_VERSION } from "@/features/artworks/declaration";
 
 afterAll(purgeTestData);
 
@@ -20,6 +21,7 @@ describe("artwork publish gate (BE-3.01/3.03)", () => {
         title: `betest ${tid("t")}`,
         imageUrl: `https://res.cloudinary.com/${process.env.CLOUDINARY_CLOUD_NAME}/image/upload/artwall/artwork/x.jpg`,
         isPublic: true,
+        declarationAccepted: true,
       })
       // createArtwork returns a FormResult (merged from Frontend Phase 2's
       // form-result.ts) rather than void — { ok: true } is success.
@@ -73,7 +75,7 @@ describe("artwork publish gate (BE-3.01/3.03)", () => {
     });
     const [{ id }] = await q<{ id: string }>(`select id from artworks where title = $1`, [title]);
 
-    const published = await setArtworkPublic(id, true);
+    const published = await setArtworkPublic(id, true, true);
     expect(published.isPublic).toBe(true);
     const [afterPublish] = await q<{ lifecycle_status: string }>(
       `select lifecycle_status from artworks where id = $1`,
@@ -83,5 +85,43 @@ describe("artwork publish gate (BE-3.01/3.03)", () => {
 
     const unpublished = await setArtworkPublic(id, false);
     expect(unpublished.isPublic).toBe(false);
+  });
+
+  it("publishing needs the declaration: refused without it (no row), recorded once with it, never duplicated", async () => {
+    const artist = await makeUser();
+    actAs(artist);
+    const imageUrl = `https://res.cloudinary.com/${process.env.CLOUDINARY_CLOUD_NAME}/image/upload/artwall/artwork/z.jpg`;
+    const declarations = (id: string) =>
+      q<{ user_id: string; version: string }>(`select user_id, version from artwork_declarations where artwork_id = $1`, [id]);
+
+    // Create public without the flag: refused, nothing written.
+    const title = `betest ${tid("t")}`;
+    const refused = await createArtwork({ title, imageUrl, isPublic: true });
+    expect(refused.ok).toBe(false);
+    expect(await q(`select 1 from artworks where title = $1`, [title])).toHaveLength(0);
+
+    // Flip public without the flag: refused, row stays private, no declaration.
+    const draft = `betest ${tid("t")}`;
+    await createArtwork({ title: draft, imageUrl, isPublic: false });
+    const [{ id }] = await q<{ id: string }>(`select id from artworks where title = $1`, [draft]);
+    await expect(setArtworkPublic(id, true)).rejects.toThrow(/declaration/i);
+    const [still] = await q<{ isPublic: boolean }>(`select "isPublic" from artworks where id = $1`, [id]);
+    expect(still.isPublic).toBe(false);
+    expect(await declarations(id)).toHaveLength(0);
+
+    // With the flag: published, one row for this user and version.
+    await setArtworkPublic(id, true, true);
+    expect(await declarations(id)).toEqual([{ user_id: artist.id, version: DECLARATION_VERSION }]);
+
+    // Unpublish is ungated; republishing the same version adds no second row.
+    await setArtworkPublic(id, false);
+    await setArtworkPublic(id, true, true);
+    expect(await declarations(id)).toHaveLength(1);
+
+    // Create public with the flag records it in the same step.
+    const created = `betest ${tid("t")}`;
+    expect(await createArtwork({ title: created, imageUrl, isPublic: true, declarationAccepted: true })).toEqual({ ok: true });
+    const [{ id: createdId }] = await q<{ id: string }>(`select id from artworks where title = $1`, [created]);
+    expect(await declarations(createdId)).toHaveLength(1);
   });
 });

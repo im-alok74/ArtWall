@@ -10,6 +10,7 @@ import {
   ARTWORK_MEDIUMS,
   categoryLabel,
 } from "@/features/marketplace/categories";
+import { DECLARATION_TEXT } from "@/features/artworks/declaration";
 import { ImageDrop } from "@/features/upload/image-drop";
 import type { FieldErrors } from "@/lib/form-result";
 
@@ -58,6 +59,7 @@ export function ArtworkForm({ artwork }: { artwork?: EditableArtwork } = {}) {
         category: formData.get("category") ?? undefined,
         price: formData.get("price") ?? undefined,
         isPublic: formData.get("isPublic") === "on",
+        declarationAccepted: formData.get("declarationAccepted") === "on",
         imageUrl: image?.url,
         imagePublicId: image?.publicId,
       };
@@ -258,6 +260,22 @@ export function ArtworkForm({ artwork }: { artwork?: EditableArtwork } = {}) {
           </span>
         </span>
       </label>
+      {!artwork?.isPublic && (
+        <label className="border-studio-border bg-studio-bg text-studio-ink flex items-start gap-3 rounded-xl border p-4 text-sm">
+          <input
+            className="mt-0.5 size-4 accent-[var(--studio-accent)]"
+            type="checkbox"
+            name="declarationAccepted"
+          />
+          <span>
+            <span className="font-medium">{DECLARATION_TEXT}</span>
+            <span className="text-studio-muted mt-1 block text-xs leading-5">
+              Needed only when this work is shown publicly.
+            </span>
+            <FieldError errors={fieldErrors} name="declarationAccepted" />
+          </span>
+        </label>
+      )}
       {error && (
         <p role="alert" className="text-destructive text-sm">
           {error}

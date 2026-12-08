@@ -1048,6 +1048,15 @@ export const artworkBlocks = pgTable("artwork_blocks", {
   liftedAt: timestamp("lifted_at", { withTimezone: true }),
 });
 
+/** The artist's declaration accepted at publish (0096). One row per artwork and version; append-only. */
+export const artworkDeclarations = pgTable("artwork_declarations", {
+  id: text("id").primaryKey(),
+  artworkId: text("artwork_id").notNull(),
+  userId: text("user_id"),
+  version: text("version").notNull(),
+  acceptedAt: timestamp("accepted_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** Append-only audit trail of every exhibition lifecycle move (BE-3.08, 0051). */
 export const exhibitionTransitions = pgTable("exhibition_transitions", {
   id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),

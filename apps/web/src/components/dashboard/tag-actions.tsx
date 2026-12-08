@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
 import { setArtworkPublic } from "@/app/actions/artworks";
+import { DECLARATION_TEXT } from "@/features/artworks/declaration";
 import {
   bindTagToArtwork,
   createTag,
@@ -113,10 +114,11 @@ export function TagRowControls({
                 disabled={pending}
                 onChange={(e) => {
                   const next = e.target.checked;
+                  if (next && !window.confirm(DECLARATION_TEXT)) return;
                   setIsPublic(next);
                   run(async () => {
                     try {
-                      await setArtworkPublic(artworkId, next);
+                      await setArtworkPublic(artworkId, next, next);
                     } catch (err) {
                       setIsPublic(!next);
                       throw err;
