@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const getClaims = vi.fn();
 
 vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => ({ auth: { getClaims } }),
+  createServerClient: () => ({ auth: { getClaims, signOut: vi.fn() } }),
 }));
 
 import { proxy } from "@/proxy";
@@ -73,5 +73,43 @@ describe("proxy: anonymous visitors to /studio", () => {
     const res = await proxy(request("/discover"));
 
     expect(res.headers.get("location")).toBeNull();
+  });
+});
+
+describe("proxy: admin idle timeout", () => {
+  const signOut = vi.fn();
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://localhost:54321");
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "test-anon-key");
+    getClaims.mockResolvedValue({ data: { claims: { sub: "admin-1" } }, error: null });
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    getClaims.mockReset();
+    signOut.mockReset();
+  });
+  const withCookie = (path: string, value?: string) => {
+    const req = request(path);
+    if (value !== undefined) req.cookies.set("aw_admin_seen", value);
+    return req;
+  };
+
+  it("signs out and redirects an admin request with no timer, or a stale one", async () => {
+    for (const value of [undefined, String(Date.now() - 31 * 60_000)]) {
+      const res = await proxy(withCookie("/physical-wall/admin/moderation", value));
+      expect(res.status).toBe(307);
+      expect(res.headers.get("location")).toContain("/sign-in?callbackUrl=%2Fphysical-wall%2Fadmin%2Fmoderation");
+    }
+  });
+
+  it("lets a fresh admin request through and refreshes the timer", async () => {
+    const res = await proxy(withCookie("/admin", String(Date.now() - 5 * 60_000)));
+    expect(res.status).toBe(200);
+    expect(res.cookies.get("aw_admin_seen")?.value).toBeTruthy();
+  });
+
+  it("does not touch non-admin paths", async () => {
+    const res = await proxy(withCookie("/discover"));
+    expect(res.status).toBe(200);
   });
 });

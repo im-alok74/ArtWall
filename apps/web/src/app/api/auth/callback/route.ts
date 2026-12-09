@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { POST_AUTH_DESTINATION } from "@/config/site";
+import { ADMIN_ACTIVITY_COOKIE, adminActivityCookieOptions } from "@/lib/admin-idle";
 import { safeLocalPath } from "@/lib/sign-in-redirect";
 import { createClient } from "@/lib/supabase/server";
 
@@ -33,5 +34,7 @@ export async function GET(request: Request) {
     return NextResponse.redirect(new URL("/sign-in?error=auth_failed", url.origin));
   }
 
-  return NextResponse.redirect(new URL(next, url.origin));
+  const response = NextResponse.redirect(new URL(next, url.origin));
+  response.cookies.set(ADMIN_ACTIVITY_COOKIE, String(Date.now()), adminActivityCookieOptions);
+  return response;
 }

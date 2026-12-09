@@ -2,6 +2,7 @@ import { buildCsp, buildCspReportOnly } from "@artwall/security";
 import { createServerClient } from "@supabase/ssr";
 import { NextRequest, NextResponse } from "next/server";
 
+import { ADMIN_ACTIVITY_COOKIE, adminActivityCookieOptions, adminIdleState, isAdminPath } from "@/lib/admin-idle";
 import { isStudioPath, signInRedirectPath } from "@/lib/sign-in-redirect";
 
 // SEC-2.03: the CSP in next.config.ts used to allow 'unsafe-inline' for
@@ -53,6 +54,8 @@ export async function proxy(request: NextRequest) {
   // an optimistic check, so when it cannot tell it lets the request through and
   // the route gates decide.
   let signedOut = false;
+  let signedIn = false;
+  let supabaseClient: ReturnType<typeof createServerClient> | null = null;
 
   if (supabaseUrl && supabaseKey) {
     const supabase = createServerClient(supabaseUrl, supabaseKey, {
@@ -80,9 +83,11 @@ export async function proxy(request: NextRequest) {
     // not trustworthy for anything. A failure here is deliberately not fatal —
     // the per-route gates in features/physical-wall/authorize.ts are what
     // actually deny access, and they re-resolve the actor themselves.
+    supabaseClient = supabase;
     try {
       const { data, error } = await supabase.auth.getClaims();
       signedOut = !data && !error;
+      signedIn = !!data?.claims;
     } catch (error) {
       console.error("[auth] Session refresh failed", error);
     }
@@ -100,6 +105,27 @@ export async function proxy(request: NextRequest) {
     const redirect = NextResponse.redirect(target);
     for (const cookie of response.cookies.getAll()) redirect.cookies.set(cookie);
     response = redirect;
+  }
+
+  // 30 minutes idle in the admin area ends the session (SEC admin sessions). Only admin paths
+  // are checked, so normal users are untouched; a user with no admin role is bounced by the page
+  // gates anyway. Expired: sign out server side and send them to sign-in with their deep link.
+  if (signedIn && isAdminPath(request.nextUrl.pathname)) {
+    if (adminIdleState(request.cookies.get(ADMIN_ACTIVITY_COOKIE)?.value) === "expired") {
+      try {
+        await supabaseClient?.auth.signOut();
+      } catch (error) {
+        console.error("[auth] Admin idle sign-out failed", error);
+      }
+      const redirect = NextResponse.redirect(
+        new URL(signInRedirectPath(request.nextUrl.pathname, request.nextUrl.search), request.url)
+      );
+      for (const cookie of response.cookies.getAll()) redirect.cookies.set(cookie);
+      redirect.cookies.delete(ADMIN_ACTIVITY_COOKIE);
+      response = redirect;
+    } else {
+      response.cookies.set(ADMIN_ACTIVITY_COOKIE, String(Date.now()), adminActivityCookieOptions);
+    }
   }
 
   response.headers.set("Content-Security-Policy", cspHeader);
