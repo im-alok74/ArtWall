@@ -13,6 +13,13 @@
 export const VALIDITY_DAYS = [7, 14, 30] as const;
 export type ValidityDays = (typeof VALIDITY_DAYS)[number];
 
+/**
+ * How long after acceptance the buyer has to start paying (product default, see QUESTIONS.md).
+ * The negotiation window (7/14/30 days) ends when the offer is answered; this is a separate,
+ * short one so an accepted price cannot be held open forever.
+ */
+export const OFFER_PAY_WINDOW_HOURS = 48;
+
 /** §17: an opening offer or counter may never be under half the asking price. */
 export const MIN_OFFER_FRACTION = 0.5;
 

@@ -1715,6 +1715,8 @@ export const artworkOffers = pgTable("artwork_offers", {
   status: text("status").notNull().default("pending"),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   respondedAt: timestamp("responded_at", { withTimezone: true }),
+  /** 0103: head row only. The checkout that is paying for this accepted offer. */
+  usedOrderId: text("used_order_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
