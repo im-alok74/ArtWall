@@ -13,8 +13,8 @@ afterEach(() => {
 });
 
 describe("JOBS", () => {
-  it("covers the seven jobs vercel.json used to schedule", () => {
-    assert.equal(JOBS.length, 7);
+  it("covers the seven jobs vercel.json used to schedule plus the wishlist sweep", () => {
+    assert.equal(JOBS.length, 8);
   });
 
   it("has a unique name and path per job", () => {
