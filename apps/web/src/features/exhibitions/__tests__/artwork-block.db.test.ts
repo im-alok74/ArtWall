@@ -57,6 +57,9 @@ describe("blocked artwork", () => {
     actAs(owner);
     data(await publishExhibition(exh));
     expect((await getPublicExhibition(exh))?.artworks).toHaveLength(1);
+    // The public shape carries no internal ids or fields.
+    const pub = (await getPublicExhibition(exh)) as Record<string, unknown>;
+    for (const key of ["userId", "wallSlotId", "status"]) expect(pub).not.toHaveProperty(key);
 
     actAs(admin);
     data(await blockArtwork({ artworkId: art, reason: "confirmed copy" }));

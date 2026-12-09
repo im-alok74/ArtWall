@@ -1,9 +1,13 @@
 import "server-only";
 
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, getTableColumns } from "drizzle-orm";
 
 import { db } from "@/lib/db/index";
 import { artistProfiles, artworks, collections, user } from "@/lib/db/schema";
+
+// The public shape of a profile: everything except the linked wallet address.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+const { walletAddress: _wallet, ...publicProfileColumns } = getTableColumns(artistProfiles);
 
 type AuthUser = { id: string; name: string; email: string };
 
@@ -55,7 +59,7 @@ export async function ensureArtistProfile(user: AuthUser) {
 
 export async function getPublicArtistProfile(handle: string) {
   const profiles = await db
-    .select()
+    .select(publicProfileColumns)
     .from(artistProfiles)
     .where(
       and(eq(artistProfiles.handle, handle), eq(artistProfiles.published, true))
@@ -117,7 +121,7 @@ export async function getPublicArtistProfile(handle: string) {
 
 export async function getPublishedArtistProfiles() {
   return db
-    .select()
+    .select(publicProfileColumns)
     .from(artistProfiles)
     .where(eq(artistProfiles.published, true))
     .orderBy(desc(artistProfiles.publishedAt))

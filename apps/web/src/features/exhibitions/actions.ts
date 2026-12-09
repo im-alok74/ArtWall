@@ -405,5 +405,16 @@ async function loadPublicExhibition(id: string) {
     .from(artistProfiles)
     .where(eq(artistProfiles.userId, exh.userId));
 
-  return { ...exh, artworks: works, artistName: artist?.name ?? "Unknown" };
+  // Named fields, not the row: the owner's user id, slot id and internal status stay server-side.
+  return {
+    id: exh.id,
+    title: exh.title,
+    description: exh.description,
+    venue: exh.venue,
+    startDate: exh.startDate,
+    endDate: exh.endDate,
+    kind: exh.kind,
+    artworks: works,
+    artistName: artist?.name ?? "Unknown",
+  };
 }
