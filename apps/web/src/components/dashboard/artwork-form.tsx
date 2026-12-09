@@ -31,6 +31,7 @@ export interface EditableArtwork {
   editionSize?: number | null;
   editionNumber?: number | null;
   isSigned?: boolean;
+  exhibitionOptIn?: boolean;
 }
 
 /** Add a work, or edit `artwork`. Editing never forces older records to fill new fields. */
@@ -68,6 +69,7 @@ export function ArtworkForm({ artwork }: { artwork?: EditableArtwork } = {}) {
         editionSize: formData.get("editionSize") ?? undefined,
         editionNumber: formData.get("editionNumber") ?? undefined,
         isSigned: formData.get("isSigned") === "on",
+        exhibitionOptIn: formData.get("exhibitionOptIn") === "on",
         isPublic: formData.get("isPublic") === "on",
         declarationAccepted: formData.get("declarationAccepted") === "on",
         imageUrl: image?.url,
@@ -249,6 +251,10 @@ export function ArtworkForm({ artwork }: { artwork?: EditableArtwork } = {}) {
       <label className="text-studio-ink flex items-center gap-2 text-sm font-medium">
         <input type="checkbox" name="isSigned" defaultChecked={artwork?.isSigned ?? false} />
         Signed by the artist
+      </label>
+      <label className="text-studio-ink flex items-center gap-2 text-sm font-medium">
+        <input type="checkbox" name="exhibitionOptIn" defaultChecked={artwork?.exhibitionOptIn ?? true} />
+        Allow this work to be shown in exhibitions
       </label>
       <label className="text-studio-ink flex flex-col gap-2 text-sm font-medium">
         Category

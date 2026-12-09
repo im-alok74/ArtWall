@@ -120,6 +120,7 @@ const artworkSchema = z.object({
   editionSize: optionalInt("Edition size", 1, 100_000),
   editionNumber: optionalInt("Edition number", 1, 100_000),
   isSigned: z.boolean().optional(),
+  exhibitionOptIn: z.boolean().optional(),
   isPublic: z.boolean().default(true),
   /** Required to publish a work that is not public yet. */
   declarationAccepted: z.boolean().optional(),

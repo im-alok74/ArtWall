@@ -168,6 +168,8 @@ export const artworks = pgTable("artworks", {
   editionSize: integer("edition_size"),
   editionNumber: integer("edition_number"),
   isSigned: boolean("is_signed").notNull().default(false),
+  /** 0102: false = the artist does not want this work exhibited (shows, virtual walls). */
+  exhibitionOptIn: boolean("exhibition_opt_in").notNull().default(true),
   // search_tsv: generated tsvector owned by Postgres (0018), deliberately not
   // modelled so select() on artworks doesn't ship it. Query it in raw SQL.
   createdAt: timestamp("createdAt").notNull().defaultNow(),

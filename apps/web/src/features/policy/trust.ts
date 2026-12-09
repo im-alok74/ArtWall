@@ -25,6 +25,16 @@ export async function isArtworkBlocked(artworkId: string): Promise<boolean> {
   return rows.length > 0;
 }
 
+/** The artist opted this work out of exhibitions (0102). Like a block, it stops adding, publishing and hanging. */
+export async function isArtworkOptedOut(artworkId: string): Promise<boolean> {
+  const rows = await db
+    .select({ id: artworks.id })
+    .from(artworks)
+    .where(and(eq(artworks.id, artworkId), eq(artworks.exhibitionOptIn, false)))
+    .limit(1);
+  return rows.length > 0;
+}
+
 /**
  * DB-3.01: the canonical loader for {@link TrustDimensions}.
  *
