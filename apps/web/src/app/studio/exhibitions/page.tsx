@@ -59,7 +59,7 @@ export default async function ExhibitionsPage() {
           />
         </div>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {items.map((item) => {
             const inShow = links
               .filter((l) => l.exhibitionId === item.id)
@@ -90,7 +90,7 @@ export default async function ExhibitionsPage() {
                 {item.status === "published" && (
                   <Link
                     href={`/exhibitions/${item.id}`}
-                    className="text-studio-accent mt-2 inline-block text-xs hover:underline"
+                    className="text-studio-accent inline-flex min-h-9 items-center text-xs hover:underline"
                   >
                     Public page →
                   </Link>

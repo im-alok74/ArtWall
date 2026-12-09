@@ -73,7 +73,7 @@ export default async function TagsPage() {
                 </div>
                 <a
                   href={`/tag/${encodeURIComponent(tag.tagUid)}`}
-                  className="text-studio-accent text-xs hover:underline"
+                  className="text-studio-accent inline-flex min-h-9 items-center text-xs hover:underline"
                 >
                   Scan page →
                 </a>

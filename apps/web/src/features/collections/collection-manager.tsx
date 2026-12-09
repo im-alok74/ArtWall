@@ -239,7 +239,7 @@ export function CollectionManager({ collection }: { collection: Collection }) {
           aria-label="Search artworks"
         />
         {results.length > 0 && (
-          <ul className="mt-3 grid gap-2 md:grid-cols-2">
+          <ul className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-2">
             {results
               .filter((r) => !memberIds.has(r.id))
               .map((r) => (

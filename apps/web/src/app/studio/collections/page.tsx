@@ -92,7 +92,7 @@ export default async function CollectionsPage() {
           />
         </div>
       ) : (
-        <div className="grid gap-4 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           {myCollections.map((collection) => (
             <Link
               key={collection.id}

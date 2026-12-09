@@ -48,7 +48,7 @@ const ASSURANCES: readonly Assurance[] = [
  */
 export function Assurances() {
   return (
-    <ul className="grid gap-12 sm:grid-cols-3 sm:gap-8 lg:gap-16">
+    <ul className="grid grid-cols-1 gap-12 sm:grid-cols-3 sm:gap-8 lg:gap-16">
       {ASSURANCES.map(({ icon: Icon, title, body }) => (
         <li key={title} className="flex flex-col items-start">
           <span

@@ -45,7 +45,7 @@ export default async function ArtworksPage() {
             catalogue. Public works appear on your ArtWall profile after you
             publish it.
           </p>
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
             {items.map((item) => (
               <article key={item.id} className="studio-card overflow-hidden">
                 <div className="bg-muted relative aspect-[4/3]">
@@ -82,7 +82,7 @@ export default async function ArtworksPage() {
                     </p>
                   )}
                   <div className="flex flex-wrap items-center gap-4">
-                    <Link href={`/studio/artworks/${item.id}/edit`} className="text-studio-ink text-sm underline">
+                    <Link href={`/studio/artworks/${item.id}/edit`} className="text-studio-ink inline-flex min-h-11 items-center text-sm underline">
                       Edit
                     </Link>
                     <DeleteArtworkButton id={item.id} title={item.title} />

@@ -85,7 +85,7 @@ export default async function DiscoverPage({
           aria-label="Search artworks"
           defaultValue={q}
           maxLength={Q_MAX}
-          className="border-hairline rounded-md border bg-transparent px-4 py-2 text-sm"
+          className="border-hairline min-h-11 w-full rounded-md border bg-transparent px-4 py-2 text-base sm:w-auto sm:min-w-72 sm:text-sm"
         />
         <input
           name="medium"
@@ -93,13 +93,13 @@ export default async function DiscoverPage({
           aria-label="Medium"
           defaultValue={medium}
           maxLength={MEDIUM_MAX}
-          className="border-hairline w-40 rounded-md border bg-transparent px-4 py-2 text-sm"
+          className="border-hairline min-h-11 w-full rounded-md border bg-transparent px-4 py-2 text-base sm:w-40 sm:text-sm"
         />
         <select
           name="category"
           aria-label="Category"
           defaultValue={category ?? ""}
-          className="border-hairline rounded-md border bg-transparent px-4 py-2 text-sm"
+          className="border-hairline min-h-11 w-full rounded-md border bg-transparent px-4 py-2 text-base sm:w-auto sm:text-sm"
         >
           <option value="">All categories</option>
           {ARTWORK_CATEGORIES.map((c) => (
@@ -117,7 +117,7 @@ export default async function DiscoverPage({
           placeholder="Min ₹"
           aria-label="Minimum price in rupees"
           defaultValue={params.min}
-          className="border-hairline w-28 rounded-md border bg-transparent px-4 py-2 text-sm"
+          className="border-hairline min-h-11 w-[calc(50%-0.375rem)] rounded-md border bg-transparent px-4 py-2 text-base sm:w-28 sm:text-sm"
         />
         <input
           name="max"
@@ -128,13 +128,13 @@ export default async function DiscoverPage({
           placeholder="Max ₹"
           aria-label="Maximum price in rupees"
           defaultValue={params.max}
-          className="border-hairline w-28 rounded-md border bg-transparent px-4 py-2 text-sm"
+          className="border-hairline min-h-11 w-[calc(50%-0.375rem)] rounded-md border bg-transparent px-4 py-2 text-base sm:w-28 sm:text-sm"
         />
         <select
           name="sort"
           aria-label="Sort by"
           defaultValue={sort}
-          className="border-hairline rounded-md border bg-transparent px-4 py-2 text-sm"
+          className="border-hairline min-h-11 w-full rounded-md border bg-transparent px-4 py-2 text-base sm:w-auto sm:text-sm"
         >
           <option value="recent">Newest</option>
           <option value="price_asc">Price: Low → High</option>
@@ -143,7 +143,7 @@ export default async function DiscoverPage({
         </select>
         <button
           type="submit"
-          className="bg-ink text-paper rounded-md px-4 py-2 text-sm"
+          className="bg-ink text-paper min-h-11 w-full rounded-md px-6 py-2 text-base sm:w-auto sm:text-sm"
         >
           Search
         </button>

@@ -665,9 +665,9 @@ body:has(.studio-shell) footer {
   border: 0;
   color: var(--studio-muted);
   display: inline-flex;
-  height: 2.25rem;
+  height: 2.75rem;
   justify-content: center;
-  width: 2.25rem;
+  width: 2.75rem;
 }
 .studio-icon-button svg {
   height: 1.1rem;

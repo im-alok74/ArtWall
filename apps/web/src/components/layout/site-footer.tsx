@@ -60,13 +60,13 @@ export function SiteFooter() {
             <p className="mt-5 max-w-xs text-sm leading-7 text-white/60">
               {siteConfig.positioning}
             </p>
-            <dl className="mt-6 flex flex-col gap-1.5 text-sm">
+            <dl className="mt-4 flex flex-col text-sm">
               <div>
                 <dt className="sr-only">Email</dt>
                 <dd>
                   <a
                     href={`mailto:${siteConfig.contact.email}`}
-                    className="text-white/60 transition-colors hover:text-white"
+                    className="inline-flex min-h-9 items-center text-white/60 transition-colors hover:text-white"
                   >
                     {siteConfig.contact.email}
                   </a>
@@ -77,7 +77,7 @@ export function SiteFooter() {
                 <dd>
                   <a
                     href={`tel:+${siteConfig.contact.phoneDigits}`}
-                    className="text-white/60 transition-colors hover:text-white"
+                    className="inline-flex min-h-9 items-center text-white/60 transition-colors hover:text-white"
                   >
                     {siteConfig.contact.phone}
                   </a>
@@ -91,12 +91,12 @@ export function SiteFooter() {
               <p className="text-signal-bright text-eyebrow">
                 {column.heading}
               </p>
-              <ul className="mt-5 flex flex-col gap-3">
+              <ul className="mt-3 flex flex-col">
                 {column.links.map((item) => (
                   <li key={item.href}>
                     <Link
                       href={item.href}
-                      className="text-sm text-white/60 transition-colors hover:text-white"
+                      className="inline-flex min-h-9 items-center text-sm text-white/60 transition-colors hover:text-white"
                     >
                       {item.label}
                     </Link>
@@ -108,14 +108,14 @@ export function SiteFooter() {
 
           <nav aria-label="Follow">
             <p className="text-signal-bright text-eyebrow">Follow</p>
-            <ul className="mt-5 flex flex-col gap-3">
+            <ul className="mt-3 flex flex-col">
               {socials.map((social) => (
                 <li key={social.label}>
                   <a
                     href={social.href}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-sm text-white/60 transition-colors hover:text-white"
+                    className="inline-flex min-h-9 items-center text-sm text-white/60 transition-colors hover:text-white"
                   >
                     {social.label}
                   </a>
