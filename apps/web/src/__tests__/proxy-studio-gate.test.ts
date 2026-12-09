@@ -7,6 +7,7 @@ vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({ auth: { getClaims, signOut: vi.fn() } }),
 }));
 
+import { signAdminTimer } from "@/lib/admin-idle";
 import { proxy } from "@/proxy";
 
 const request = (path: string) => new NextRequest(`http://localhost:3000${path}`);
@@ -81,6 +82,7 @@ describe("proxy: admin idle timeout", () => {
   beforeEach(() => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://localhost:54321");
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "test-anon-key");
+    vi.stubEnv("SERVER_SECRET", "test-secret");
     getClaims.mockResolvedValue({ data: { claims: { sub: "admin-1" } }, error: null });
   });
   afterEach(() => {
@@ -95,7 +97,7 @@ describe("proxy: admin idle timeout", () => {
   };
 
   it("signs out and redirects an admin request with no timer, or a stale one", async () => {
-    for (const value of [undefined, String(Date.now() - 31 * 60_000)]) {
+    for (const value of [undefined, String(Date.now()), signAdminTimer(Date.now() - 31 * 60_000)]) {
       const res = await proxy(withCookie("/physical-wall/admin/moderation", value));
       expect(res.status).toBe(307);
       expect(res.headers.get("location")).toContain("/sign-in?callbackUrl=%2Fphysical-wall%2Fadmin%2Fmoderation");
@@ -103,7 +105,7 @@ describe("proxy: admin idle timeout", () => {
   });
 
   it("lets a fresh admin request through and refreshes the timer", async () => {
-    const res = await proxy(withCookie("/admin", String(Date.now() - 5 * 60_000)));
+    const res = await proxy(withCookie("/admin", signAdminTimer(Date.now() - 5 * 60_000)));
     expect(res.status).toBe(200);
     expect(res.cookies.get("aw_admin_seen")?.value).toBeTruthy();
   });

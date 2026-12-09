@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { POST_AUTH_DESTINATION } from "@/config/site";
-import { ADMIN_ACTIVITY_COOKIE, adminActivityCookieOptions } from "@/lib/admin-idle";
+import { ADMIN_ACTIVITY_COOKIE, adminActivityCookieOptions, signAdminTimer } from "@/lib/admin-idle";
 import { safeLocalPath } from "@/lib/sign-in-redirect";
 import { createClient } from "@/lib/supabase/server";
 
@@ -35,6 +35,6 @@ export async function GET(request: Request) {
   }
 
   const response = NextResponse.redirect(new URL(next, url.origin));
-  response.cookies.set(ADMIN_ACTIVITY_COOKIE, String(Date.now()), adminActivityCookieOptions);
+  response.cookies.set(ADMIN_ACTIVITY_COOKIE, signAdminTimer(), adminActivityCookieOptions);
   return response;
 }

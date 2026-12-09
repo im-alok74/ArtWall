@@ -10,7 +10,7 @@ import {
   retryIn,
   type RateLimitRule,
 } from "@/lib/rate-limit";
-import { ADMIN_ACTIVITY_COOKIE, adminActivityCookieOptions } from "@/lib/admin-idle";
+import { ADMIN_ACTIVITY_COOKIE, adminActivityCookieOptions, signAdminTimer } from "@/lib/admin-idle";
 import { safeLocalPath } from "@/lib/sign-in-redirect";
 import { createClient } from "@/lib/supabase/server";
 
@@ -54,7 +54,7 @@ export async function signInWithPassword(
 
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithPassword({ email, password });
-  if (!error) (await cookies()).set(ADMIN_ACTIVITY_COOKIE, String(Date.now()), adminActivityCookieOptions);
+  if (!error) (await cookies()).set(ADMIN_ACTIVITY_COOKIE, signAdminTimer(), adminActivityCookieOptions);
   return { error: error ? { code: error.code, message: error.message } : null };
 }
 

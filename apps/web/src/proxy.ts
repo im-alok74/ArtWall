@@ -2,7 +2,7 @@ import { buildCsp, buildCspReportOnly } from "@artwall/security";
 import { createServerClient } from "@supabase/ssr";
 import { NextRequest, NextResponse } from "next/server";
 
-import { ADMIN_ACTIVITY_COOKIE, adminActivityCookieOptions, adminIdleState, isAdminPath } from "@/lib/admin-idle";
+import { ADMIN_ACTIVITY_COOKIE, adminActivityCookieOptions, adminIdleState, isAdminPath, signAdminTimer } from "@/lib/admin-idle";
 import { isStudioPath, signInRedirectPath } from "@/lib/sign-in-redirect";
 
 // SEC-2.03: the CSP in next.config.ts used to allow 'unsafe-inline' for
@@ -124,7 +124,7 @@ export async function proxy(request: NextRequest) {
       redirect.cookies.delete(ADMIN_ACTIVITY_COOKIE);
       response = redirect;
     } else {
-      response.cookies.set(ADMIN_ACTIVITY_COOKIE, String(Date.now()), adminActivityCookieOptions);
+      response.cookies.set(ADMIN_ACTIVITY_COOKIE, signAdminTimer(), adminActivityCookieOptions);
     }
   }
 

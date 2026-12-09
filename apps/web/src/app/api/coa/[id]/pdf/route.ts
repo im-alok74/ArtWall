@@ -3,6 +3,8 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { archiveCertificatePdf, renderCertificatePdf } from "@/features/coa/pdf-service";
+import { cookies } from "next/headers";
+import { ADMIN_ACTIVITY_COOKIE, adminIdleState } from "@/lib/admin-idle";
 import { getActor, hasRole } from "@/features/physical-wall/authorize";
 import { db } from "@/lib/db/index";
 import { coaCertificates } from "@/lib/db/schema";
@@ -30,6 +32,11 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   // Same 404 for missing and not-yours: do not confirm a certificate id exists.
   if (!cert || (cert.userId !== actor.id && !hasRole(actor, "staff"))) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
+
+  // Staff reading someone else's certificate is an admin action: same 30 minute idle rule as the admin pages.
+  if (cert.userId !== actor.id && adminIdleState((await cookies()).get(ADMIN_ACTIVITY_COOKIE)?.value) === "expired") {
+    return NextResponse.json({ error: "Session expired. Open the admin area again." }, { status: 401 });
   }
 
   try {
