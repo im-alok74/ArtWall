@@ -42,7 +42,10 @@ settled total matches, royalty floor never bypassed, wall counter never exceeds 
 - Mutation check: with the secondary-sale royalty check disabled, `echidna_royalty_floor_never_bypassed`
   fails. The first version of the harness did NOT (raw uint16 shares almost never summed to 10,000, so
   settlements rarely ran); shares are now bounded so every call reaches the contract.
-- Run was `--test-limit 10000 --workers 1` (Docker memory limit). The config default of 100,000 was not run.
+- Runs: `--test-limit 10000 --workers 1` first (10,020 calls), then the config default of 100,000 with
+  `--workers 1` in a Docker container capped at 3 GB: 100,020 calls, 14,268 unique instructions, seed
+  357018415028951225, all 5 properties passing. (An earlier 100k attempt died at ~37k calls when the host
+  ran out of memory, not on a property; it is not counted.)
 
 Reproduce: `echidna echidna/EchidnaDistributor.sol --contract EchidnaDistributor --config echidna/echidna.yaml`
 (needs solc 0.8.24 via solc-select; rename `foundry.toml` so crytic-compile uses the remap in the config).
@@ -74,5 +77,5 @@ All fit comfortably in a block; on Base a settlement record is cents at typical 
 
 ## Not covered
 
-Aderyn (no install route: npm package 404, release downloads withdrawn), the 100,000-call Echidna run
-and an external audit are still outstanding.
+Aderyn (no install route: npm package 404, release downloads withdrawn) and an external audit are
+still outstanding.
