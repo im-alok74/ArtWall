@@ -125,3 +125,32 @@ describe("artwork publish gate (BE-3.01/3.03)", () => {
     expect(await declarations(createdId)).toHaveLength(1);
   });
 });
+
+describe("genesis provenance event", () => {
+  const image = () => `https://res.cloudinary.com/${process.env.CLOUDINARY_CLOUD_NAME}/image/upload/artwall/artwork/x.jpg`;
+  const genesis = (id: string) => q(`select 1 from provenance_events where artwork_id = $1 and event_type = 'created'`, [id]);
+
+  it("is written once at first publish, not again after unpublish and republish, and never for a private work", async () => {
+    const artist = await makeUser();
+    actAs(artist);
+    const title = `betest ${tid("g")}`;
+    await createArtwork({ title, imageUrl: image(), isPublic: false });
+    const [{ id }] = await q<{ id: string }>(`select id from artworks where title = $1`, [title]);
+    expect(await genesis(id)).toHaveLength(0);
+
+    await setArtworkPublic(id, true, true);
+    expect(await genesis(id)).toHaveLength(1);
+    await setArtworkPublic(id, false);
+    await setArtworkPublic(id, true, true);
+    expect(await genesis(id)).toHaveLength(1);
+  });
+
+  it("is written when a work is created public", async () => {
+    const artist = await makeUser();
+    actAs(artist);
+    const title = `betest ${tid("g")}`;
+    await createArtwork({ title, imageUrl: image(), isPublic: true, declarationAccepted: true });
+    const [{ id }] = await q<{ id: string }>(`select id from artworks where title = $1`, [title]);
+    expect(await genesis(id)).toHaveLength(1);
+  });
+});

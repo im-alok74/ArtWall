@@ -10,7 +10,7 @@ import { auth } from "@/lib/auth";
 import { expireCatalog } from "@/lib/catalog-cache";
 import { isOwnAsset } from "@/lib/cloudinary";
 import { db } from "@/lib/db/index";
-import { artworkDeclarations, artworks, orderItems } from "@/lib/db/schema";
+import { artworkDeclarations, artworks, orderItems, provenanceEvents } from "@/lib/db/schema";
 import { ARTWORK_CATEGORIES } from "@/features/marketplace/categories";
 import { toPaise } from "@/features/physical-wall/money";
 import { canPublishArtwork } from "@/features/policy/engine";
@@ -53,6 +53,14 @@ async function recordDeclaration(tx: Tx, artworkId: string, userId: string) {
   await tx
     .insert(artworkDeclarations)
     .values({ id: randomUUID(), artworkId, userId, version: DECLARATION_VERSION })
+    .onConflictDoNothing();
+}
+
+/** The first publish of a work opens its provenance timeline; republishing adds nothing (unique index, 0100). */
+async function recordGenesis(tx: Tx, artworkId: string, userId: string) {
+  await tx
+    .insert(provenanceEvents)
+    .values({ id: `prov_${randomUUID()}`, artworkId, eventType: "created", actorId: userId, label: "Published on ArtWall" })
     .onConflictDoNothing();
 }
 
@@ -144,7 +152,10 @@ export async function createArtwork(input: unknown): Promise<FormResult> {
   }
   await db.transaction(async (tx) => {
     await tx.insert(artworks).values({ id: artworkId, userId, ...data, pricePaise: price, lifecycleStatus });
-    if (data.isPublic) await recordDeclaration(tx, artworkId, userId);
+    if (data.isPublic) {
+      await recordDeclaration(tx, artworkId, userId);
+      await recordGenesis(tx, artworkId, userId);
+    }
   });
   expireCatalog();
   revalidatePath("/studio");
@@ -205,7 +216,10 @@ export async function updateArtwork(id: string, input: unknown): Promise<FormRes
       .update(artworks)
       .set({ ...data, imageUrl, imagePublicId, pricePaise: price, lifecycleStatus, updatedAt: new Date() })
       .where(mine);
-    if (publishing) await recordDeclaration(tx, id, userId);
+    if (publishing) {
+      await recordDeclaration(tx, id, userId);
+      await recordGenesis(tx, id, userId);
+    }
   });
   expireCatalog();
   revalidatePath("/studio");
@@ -253,7 +267,10 @@ export async function setArtworkPublic(id: string, isPublic: boolean, declaratio
       .where(and(eq(artworks.id, id), eq(artworks.userId, userId)))
       .returning({ id: artworks.id, isPublic: artworks.isPublic });
     if (!updated) throw new Error("Artwork not found");
-    if (publishing) await recordDeclaration(tx, id, userId);
+    if (publishing) {
+      await recordDeclaration(tx, id, userId);
+      await recordGenesis(tx, id, userId);
+    }
     return updated;
   });
   expireCatalog();
