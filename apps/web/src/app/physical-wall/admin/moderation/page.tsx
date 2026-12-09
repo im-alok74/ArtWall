@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { AdminModeration } from "@/features/physical-wall/components/admin-moderation";
+import { ContentReports } from "@/features/physical-wall/components/content-reports";
 import { ArtworkBlocks } from "@/features/physical-wall/components/artwork-blocks";
 import { hasAdminRole, requireRolePage } from "@/features/physical-wall/authorize";
 
@@ -14,7 +15,12 @@ export default async function AdminModerationPage() {
   return (
     <div className="flex flex-col gap-12">
       <AdminModeration />
-      {(await hasAdminRole(actor, "content_admin")) && <ArtworkBlocks />}
+      {(await hasAdminRole(actor, "content_admin")) && (
+        <>
+          <ContentReports />
+          <ArtworkBlocks />
+        </>
+      )}
     </div>
   );
 }
