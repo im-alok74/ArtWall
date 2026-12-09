@@ -58,10 +58,20 @@ export default async function OffersPage() {
                 ))}
               </ol>
               {thread.status === "accepted" && (
-                <p className="mt-3 text-sm">
-                  Agreed at {formatINR(live.amountPaise)}. Online checkout does not apply an agreed price yet, so
-                  {thread.viewerSide === "buyer" ? " don't pay the listed price: use Inquire on the artwork page to arrange payment." : " arrange payment with the buyer when they inquire."}
-                </p>
+                <div className="mt-3 text-sm">
+                  <p>Agreed at {formatINR(live.amountPaise)}.</p>
+                  {thread.viewerSide === "seller" && <p className="text-ink-muted">The buyer can pay online at this price.</p>}
+                  {thread.payState === "pay" && thread.payUntil && (
+                    <p className="mt-2">
+                      <Link href={`/checkout?offer=${encodeURIComponent(thread.threadId)}`} className="studio-button">
+                        Pay now {formatINR(live.amountPaise)}
+                      </Link>{" "}
+                      <span className="text-ink-muted">Pay by {thread.payUntil.toLocaleString("en-IN")}.</span>
+                    </p>
+                  )}
+                  {thread.payState === "used" && <p className="text-ink-muted">Checkout started. Find it in your orders.</p>}
+                  {thread.payState === "expired" && <p className="text-ink-muted">The time to pay at this price has passed.</p>}
+                </div>
               )}
               {thread.viewerCanRespond && (
                 <OfferActions threadId={thread.threadId} amountPaise={live.amountPaise} canCounter={thread.countersLeft > 0} />

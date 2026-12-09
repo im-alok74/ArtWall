@@ -130,10 +130,13 @@ export function CheckoutForm({
   prefillName,
   prefillEmail,
   onlyArtworkId = null,
+  offerId = null,
 }: {
   prefillName: string;
   prefillEmail: string;
   onlyArtworkId?: string | null;
+  /** Pay for an accepted offer; the server takes the price from the offer. */
+  offerId?: string | null;
 }) {
   const router = useRouter();
   const { phase, setPhase, inFlightRef, collect, cancel, locked } = useRazorpayPayment();
@@ -148,7 +151,7 @@ export function CheckoutForm({
     setPhase({ kind: "busy", message: "Creating your order…" });
     let created = false;
     try {
-      const started = await placeCheckout({ address, idempotencyKey: idempotencyKey.current, onlyArtworkId });
+      const started = await placeCheckout({ address, idempotencyKey: idempotencyKey.current, onlyArtworkId, offerId });
       if (!started.ok) {
         setPhase({ kind: "retry", message: started.error });
         idempotencyKey.current = crypto.randomUUID(); // a failed attempt must not pin the next one to it

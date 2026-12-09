@@ -20,6 +20,24 @@ export type ValidityDays = (typeof VALIDITY_DAYS)[number];
  */
 export const OFFER_PAY_WINDOW_HOURS = 48;
 
+export type OfferPayState = "pay" | "used" | "expired" | "none";
+
+/** When the buyer must have started paying an offer accepted at respondedAt. */
+export function offerPayDeadline(respondedAt: Date): Date {
+  return new Date(respondedAt.getTime() + OFFER_PAY_WINDOW_HOURS * 60 * 60 * 1000);
+}
+
+/**
+ * What the buyer sees for a thread: a Pay button ("pay"), a note that a checkout already took it
+ * ("used"), a note that the window passed ("expired"), or nothing ("none": not accepted).
+ * The checkout enforces the same rule on the server; this only decides what to show.
+ */
+export function offerPayState(o: { status: string; respondedAt: Date | null; usedOrderId: string | null }, now = new Date()): OfferPayState {
+  if (o.status !== "accepted" || !o.respondedAt) return "none";
+  if (o.usedOrderId) return "used";
+  return offerPayDeadline(o.respondedAt) > now ? "pay" : "expired";
+}
+
 /** §17: an opening offer or counter may never be under half the asking price. */
 export const MIN_OFFER_FRACTION = 0.5;
 
