@@ -32,6 +32,8 @@ const nextConfig: NextConfig = {
       { source: "/team", destination: "/about/team", permanent: true },
       // The virtual-wall-tiles tool, moved to free /admin for the super admin.
       { source: "/admin", destination: "/admin/tiles", permanent: true },
+      // /explore is the Bible's name for discovery; the page lives at /discover.
+      { source: "/explore", destination: "/discover", permanent: true },
     ];
   },
   async headers() {

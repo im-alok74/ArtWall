@@ -13,7 +13,14 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
       {
         userAgent: "*",
         allow: "/",
-        disallow: ["/studio/", "/physical-wall/admin/", "/api/"],
+        disallow: [
+          "/studio/",
+          "/physical-wall/admin/",
+          "/api/",
+          "/checkout/",
+          "/cart/",
+          "/orders/",
+        ],
       },
     ],
     // One entry per 50k-URL chunk (app/sitemap.ts).
