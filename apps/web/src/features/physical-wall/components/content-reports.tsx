@@ -15,6 +15,7 @@ const NEXT_STEPS: Record<string, [string, string][]> = {
 export function ContentReports() {
   const [items, setItems] = useState<ContentReportRow[]>([]);
   const [error, setError] = useState("");
+  const [why, setWhy] = useState<Record<string, string>>({});
 
   const refresh = () => listContentReports().then(setItems);
   useEffect(() => {
@@ -24,7 +25,7 @@ export function ContentReports() {
   }, []);
 
   async function move(reportId: string, status: string) {
-    const r = await setReportStatus({ reportId, status: status as "reviewing" | "actioned" | "dismissed" });
+    const r = await setReportStatus({ reportId, status: status as "reviewing" | "actioned" | "dismissed", justification: why[reportId] });
     setError(r.ok ? "" : r.error);
     if (r.ok) await refresh();
   }
@@ -45,6 +46,9 @@ export function ContentReports() {
                 {r.note && <p className="text-ink-muted mt-1 break-words">{r.note}</p>}
                 <p className="text-ink-muted mt-1 text-xs break-all">Reporter (staff only): {r.reporterUserId ?? "none"} · {new Date(r.createdAt).toLocaleDateString("en-IN", { dateStyle: "medium" })}</p>
               </div>
+              {r.status === "reviewing" && (
+                <input aria-label="Justification" placeholder="Justification (required to close)" className="border-hairline rounded border px-2 py-1 text-sm" minLength={5} maxLength={500} value={why[r.id] ?? ""} onChange={(e) => setWhy({ ...why, [r.id]: e.target.value })} />
+              )}
               {(NEXT_STEPS[r.status] ?? []).map(([s, label]) => (
                 <form key={s} action={() => move(r.id, s)}><SubmitButton variant="quiet">{label}</SubmitButton></form>
               ))}

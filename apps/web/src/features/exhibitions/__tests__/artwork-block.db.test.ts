@@ -24,8 +24,23 @@ describe("blocked artwork", () => {
     const plainAdmin = await makeUser("admin");
     for (const who of [owner, plainAdmin]) {
       actAs(who);
-      expect((await blockArtwork({ artworkId: art, reason: "reported as a copy" })).ok).toBe(false);
+      expect((await blockArtwork({ artworkId: art, reason: "reported as a copy", justification: "staff review of the report" })).ok).toBe(false);
     }
+  });
+
+  it("needs a justification, which the audit row keeps with the user agent", async () => {
+    const owner = await makeUser();
+    const admin = await makeUser("admin");
+    await grantTestAdminRole(admin.id, "content_admin");
+    const art = await makeArtwork(owner.id);
+    actAs(admin);
+    expect((await blockArtwork({ artworkId: art, reason: "reported as a copy" } as never)).ok).toBe(false);
+    expect((await blockArtwork({ artworkId: art, reason: "reported as a copy", justification: "abc" })).ok).toBe(false);
+    expect((await q(`select 1 from artwork_blocks where artwork_id = $1`, [art])).length).toBe(0);
+    data(await blockArtwork({ artworkId: art, reason: "reported as a copy", justification: "checked the original source" }));
+    const rows = await q<{ justification: string; user_agent: string }>(`select justification, user_agent from pw_audit_log where action = 'artwork.block' and subject_id = $1`, [art]);
+    expect(rows).toEqual([{ justification: "checked the original source", user_agent: "vitest-agent/1.0" }]);
+    expect((await unblockArtwork(art, "")).ok).toBe(false);
   });
 
   it("cannot be published, added or shown until the block is lifted", async () => {
@@ -40,8 +55,8 @@ describe("blocked artwork", () => {
     data(await addArtworkToExhibition(exh, art));
 
     actAs(admin);
-    data(await blockArtwork({ artworkId: art, reason: "reported as a copy" }));
-    expect(errorOf(await blockArtwork({ artworkId: art, reason: "reported again" }))).toMatch(/already blocked/);
+    data(await blockArtwork({ artworkId: art, reason: "reported as a copy", justification: "staff review of the report" }));
+    expect(errorOf(await blockArtwork({ artworkId: art, reason: "reported again", justification: "staff review of the report" }))).toMatch(/already blocked/);
     expect((await listBlockedArtworks()).map((b) => b.artworkId)).toContain(art);
 
     actAs(owner);
@@ -53,7 +68,7 @@ describe("blocked artwork", () => {
     ).rejects.toThrow(/ARTWORK_BLOCKED/);
 
     actAs(admin);
-    data(await unblockArtwork(art));
+    data(await unblockArtwork(art, "report withdrawn"));
     actAs(owner);
     data(await publishExhibition(exh));
     expect((await getPublicExhibition(exh))?.artworks).toHaveLength(1);
@@ -62,7 +77,7 @@ describe("blocked artwork", () => {
     for (const key of ["userId", "wallSlotId", "status"]) expect(pub).not.toHaveProperty(key);
 
     actAs(admin);
-    data(await blockArtwork({ artworkId: art, reason: "confirmed copy" }));
+    data(await blockArtwork({ artworkId: art, reason: "confirmed copy", justification: "staff review of the report" }));
     expect((await getPublicExhibition(exh))?.artworks).toHaveLength(0);
   });
 });

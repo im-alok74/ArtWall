@@ -733,6 +733,10 @@ export const pwAuditLog = pgTable("pw_audit_log", {
   at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
   /** SEC-2.11 (0044): the caller's IP, when written from a request context. */
   actorIp: text("actor_ip"),
+  /** 0099: the caller's user agent, when written from a request context. */
+  userAgent: text("user_agent"),
+  /** 0099: a written reason, required for destructive staff actions. */
+  justification: text("justification"),
 });
 
 /* ── Production readiness (migration 0009) ──────────────────────────────────── */

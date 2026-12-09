@@ -24,7 +24,12 @@ const STATUSES = ["open", "reviewing", "actioned", "dismissed"] as const;
 // open -> reviewing -> actioned | dismissed
 const NEXT: Record<string, readonly string[]> = { open: ["reviewing"], reviewing: ["actioned", "dismissed"] };
 
-const statusSchema = z.object({ reportId: z.string().trim().min(1).max(64), status: z.enum(STATUSES) });
+const statusSchema = z
+  .object({ reportId: z.string().trim().min(1).max(64), status: z.enum(STATUSES), justification: z.string().trim().max(500).optional() })
+  .refine((v) => !["actioned", "dismissed"].includes(v.status) || (v.justification?.length ?? 0) >= 5, {
+    path: ["justification"],
+    message: "Write a justification (at least 5 characters).",
+  });
 
 const pathFor = (type: string, id: string) =>
   type === "artwork" ? `/artwork/${id}` : type === "exhibition" ? `/exhibitions/${id}` : `/artist/${id}`;
@@ -58,7 +63,7 @@ export async function setReportStatus(raw: z.input<typeof statusSchema>): Promis
       await client.query("update content_reports set status = $2 where id = $1", [input.reportId, input.status]);
       await recordAuditIn(client, {
         actor, action: "report.status", subjectType: "content_report", subjectId: input.reportId,
-        before: { status: from }, after: { status: input.status },
+        before: { status: from }, after: { status: input.status }, justification: input.justification || null,
       });
     });
     return null;

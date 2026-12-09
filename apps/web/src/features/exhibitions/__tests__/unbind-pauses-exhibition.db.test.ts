@@ -120,7 +120,7 @@ describe("unbinding a tag pauses live physical exhibitions", () => {
     data(await publishExhibition(untouched));
 
     actAs(admin);
-    data(await blockArtwork({ artworkId: art, reason: "reported as a copy" }));
+    data(await blockArtwork({ artworkId: art, reason: "reported as a copy", justification: "staff review of the report" }));
 
     const status = async (id: string) => (await q<{ status: string }>(`select status from exhibitions where id = $1`, [id]))[0].status;
     expect(await status(hit)).toBe("paused");

@@ -10,7 +10,8 @@ import { expireCatalog } from "@/lib/catalog-cache";
 import { pool } from "@/lib/db/index";
 
 const artworkId = z.string().trim().min(1, "Artwork id is required.").max(64);
-const blockSchema = z.object({ artworkId, reason: z.string().trim().min(5, "Give a reason.").max(500) });
+const justification = z.string().trim().min(5, "Write a justification (at least 5 characters).").max(500);
+const blockSchema = z.object({ artworkId, reason: z.string().trim().min(5, "Give a reason.").max(500), justification });
 
 export interface BlockedArtwork {
   artworkId: string;
@@ -73,6 +74,7 @@ export async function blockArtwork(raw: z.input<typeof blockSchema>): Promise<Re
         subjectType: "artwork",
         subjectId: input.artworkId,
         after: { reason: input.reason },
+        justification: input.justification,
       });
     });
     expireCatalog();
@@ -81,9 +83,10 @@ export async function blockArtwork(raw: z.input<typeof blockSchema>): Promise<Re
   });
 }
 
-export async function unblockArtwork(rawArtworkId: string): Promise<Result> {
+export async function unblockArtwork(rawArtworkId: string, rawJustification: string): Promise<Result> {
   return attempt("unblockArtwork", async () => {
     const id = parseInput(artworkId, rawArtworkId);
+    const why = parseInput(justification, rawJustification);
     const actor = await requireAdminRole("content_admin");
     await inTransaction(async (client) => {
       const lifted = await client.query(
@@ -91,7 +94,7 @@ export async function unblockArtwork(rawArtworkId: string): Promise<Result> {
         [id, actor.id]
       );
       if (!lifted.rowCount) throw new PreconditionError("This artwork is not blocked.");
-      await recordAuditIn(client, { actor, action: "artwork.unblock", subjectType: "artwork", subjectId: id });
+      await recordAuditIn(client, { actor, action: "artwork.unblock", subjectType: "artwork", subjectId: id, justification: why });
     });
     expireCatalog();
     return null;

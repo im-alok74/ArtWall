@@ -31,9 +31,12 @@ describe("staff queue for content reports", () => {
     expect(listed?.reporterUserId).toBe(reporter.id);
     expect((await setReportStatus({ reportId: id, status: "dismissed" })).ok).toBe(false); // open -> dismissed not allowed
     expect((await setReportStatus({ reportId: id, status: "reviewing" })).ok).toBe(true);
-    expect((await setReportStatus({ reportId: id, status: "actioned" })).ok).toBe(true);
+    expect((await setReportStatus({ reportId: id, status: "actioned" })).ok).toBe(false); // no justification
+    expect((await setReportStatus({ reportId: id, status: "actioned", justification: "work removed by owner" })).ok).toBe(true);
     expect((await setReportStatus({ reportId: id, status: "reviewing" })).ok).toBe(false);
     expect(await q(`select 1 from pw_audit_log where action = 'report.status' and subject_id = $1`, [id])).toHaveLength(2);
+    const [last] = await q<{ justification: string; user_agent: string }>(`select justification, user_agent from pw_audit_log where action = 'report.status' and subject_id = $1 order by id desc limit 1`, [id]);
+    expect(last).toEqual({ justification: "work removed by owner", user_agent: "vitest-agent/1.0" });
 
     await expect(q(`update content_reports set reason = 'other' where id = $1`, [id])).rejects.toThrow(/append-only/);
     await expect(q(`update content_reports set reporter_user_id = $2 where id = $1`, [id, staff.id])).rejects.toThrow(/append-only/);

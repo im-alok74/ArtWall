@@ -59,7 +59,7 @@ describe("a staff-blocked work is neither discovered nor sold", () => {
     expect((await addToCart({ artworkId: held })).ok).toBe(true);
 
     actAs(admin);
-    for (const id of [art, held]) { const b = await blockArtwork({ artworkId: id, reason: "reported as a copy" }); expect(b.ok, JSON.stringify(b)).toBe(true); }
+    for (const id of [art, held]) { const b = await blockArtwork({ artworkId: id, reason: "reported as a copy", justification: "staff review of the report" }); expect(b.ok, JSON.stringify(b)).toBe(true); }
 
     expect(await visible(art)).toBe(false);
     expect(await getArtworkDetail(art)).toBeNull();
@@ -74,7 +74,7 @@ describe("a staff-blocked work is neither discovered nor sold", () => {
     expect(await q(`select 1 from orders where buyer_id = $1`, [buyer.id])).toHaveLength(0);
 
     actAs(admin);
-    expect((await unblockArtwork(art)).ok).toBe(true);
+    expect((await unblockArtwork(art, "report withdrawn")).ok).toBe(true);
     expect(await visible(art)).toBe(true);
     expect(await getArtworkDetail(art)).not.toBeNull();
     expect((await getPublicArtistProfile(handle))?.artworks.map((a) => a.id)).toContain(art);
