@@ -5,7 +5,6 @@ import { notFound } from "next/navigation";
 import { CloudinaryImage as Image } from "@/components/media/cloudinary-image";
 import { formatBps, formatINR } from "@/features/physical-wall/money";
 import { getPublicCollection } from "@/features/collections/actions";
-import { getCuratorAttribution } from "@/features/curators/actions";
 import { JsonLd } from "@/components/seo/json-ld";
 import { features } from "@/config/site";
 import { AddCollectionToCartButton } from "@/features/orders/components/cart-buttons";
@@ -30,7 +29,7 @@ export default async function PublicCollectionPage({ params }: { params: Promise
   const isArtist = collection.type === "ARTIST";
 
   // Only curated collections carry a commission; everything else skips the query.
-  const curator = isCurator ? await getCuratorAttribution(collection.ownerId) : null;
+  const curator = collection.curator;
 
   return (
     <div className="mx-auto max-w-5xl px-6 py-16">

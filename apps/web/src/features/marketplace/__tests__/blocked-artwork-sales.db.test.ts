@@ -14,6 +14,8 @@ import { makeOffer } from "@/features/offers/actions";
 import { addToCart } from "@/features/orders/actions/cart";
 import { placeCheckout } from "@/features/orders/actions/checkout";
 import { discoverArtworks, getArtworkDetail } from "@/features/marketplace/actions";
+import { getPublicArtistProfile } from "@/lib/artist-profiles";
+import { getPublicCollection } from "@/features/collections/actions";
 import { blockArtwork, unblockArtwork } from "@/features/physical-wall/actions/artwork-block";
 
 afterAll(purgeTestData);
@@ -38,6 +40,16 @@ describe("a staff-blocked work is neither discovered nor sold", () => {
     const admin = await makeUser("admin");
     await grantTestAdminRole(admin.id, "content_admin");
     const buyer = await makeUser();
+    const [{ handle }] = await q<{ handle: string }>(`select handle from artist_profiles where "userId" = $1`, [owner.id]);
+    const slug = tid("col");
+    const colId = tid("col");
+    await q(`insert into collections (id, owner_id, type, title, visibility, slug) values ($1, $2, 'ARTIST', 'Series', 'public', $3)`, [colId, owner.id, slug]);
+    await q(`insert into collection_artworks (collection_id, artwork_id, position) values ($1, $2, 0)`, [colId, art]);
+
+    // The public collection carries no owner id.
+    const publicCollection = await getPublicCollection(slug);
+    expect(publicCollection).not.toBeNull();
+    expect(publicCollection).not.toHaveProperty("ownerId");
 
     const visible = async (id: string) => (await discoverArtworks({ limit: 100 })).items.some((i) => i.id === id);
     expect(await visible(art)).toBe(true);
@@ -51,6 +63,8 @@ describe("a staff-blocked work is neither discovered nor sold", () => {
 
     expect(await visible(art)).toBe(false);
     expect(await getArtworkDetail(art)).toBeNull();
+    expect((await getPublicArtistProfile(handle))?.artworks.map((a) => a.id)).not.toContain(art);
+    expect((await getPublicCollection(slug))?.artworks.map((a) => a.artworkId)).not.toContain(art);
 
     actAs(buyer);
     expect((await addToCart({ artworkId: art })).ok).toBe(false);
@@ -63,6 +77,8 @@ describe("a staff-blocked work is neither discovered nor sold", () => {
     expect((await unblockArtwork(art)).ok).toBe(true);
     expect(await visible(art)).toBe(true);
     expect(await getArtworkDetail(art)).not.toBeNull();
+    expect((await getPublicArtistProfile(handle))?.artworks.map((a) => a.id)).toContain(art);
+    expect((await getPublicCollection(slug))?.artworks.map((a) => a.artworkId)).toContain(art);
     actAs(buyer);
     expect((await addToCart({ artworkId: art })).ok).toBe(true);
   });

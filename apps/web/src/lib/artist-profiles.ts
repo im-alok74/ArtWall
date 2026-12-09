@@ -2,6 +2,7 @@ import "server-only";
 
 import { and, desc, eq, getTableColumns } from "drizzle-orm";
 
+import { notBlocked } from "@/features/marketplace/not-blocked";
 import { db } from "@/lib/db/index";
 import { artistProfiles, artworks, collections, user } from "@/lib/db/schema";
 
@@ -84,7 +85,7 @@ export async function getPublicArtistProfile(handle: string) {
     .select()
     .from(artworks)
     .where(
-      and(eq(artworks.userId, profile.userId), eq(artworks.isPublic, true))
+      and(eq(artworks.userId, profile.userId), eq(artworks.isPublic, true), notBlocked)
     )
     .orderBy(desc(artworks.createdAt));
 
