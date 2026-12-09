@@ -113,7 +113,7 @@ export function StudioShell({
         <div className="px-6 pb-3">
           <Link
             href="/"
-            className="text-studio-muted hover:text-studio-ink text-sm underline underline-offset-4"
+            className="text-studio-muted hover:text-studio-ink inline-flex min-h-11 items-center text-sm underline underline-offset-4"
             onClick={() => setOpen(false)}
           >
             ← Back to ArtWall
