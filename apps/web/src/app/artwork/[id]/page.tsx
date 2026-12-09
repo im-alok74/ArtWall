@@ -23,6 +23,7 @@ import { canReview, getArtworkReviews } from "@/features/reviews/actions";
 import { ReviewSection } from "@/features/reviews/review-section";
 import { getArtworkSocial, listComments } from "@/features/social/actions";
 import { CommentThread } from "@/features/social/comment-thread";
+import { ReportButton } from "@/features/reports/report-button";
 import { SocialBar } from "@/features/social/social-bar";
 import { findOwnHold } from "@/features/orders/cart";
 import { AddToCartButtons } from "@/features/orders/components/cart-buttons";
@@ -235,6 +236,9 @@ export default async function ArtworkDetailPage({
               initial={social}
               signedIn={viewerId !== null}
             />
+            <div className="mt-3">
+              <ReportButton artworkId={artwork.id} />
+            </div>
           </div>
 
           {/* §17: offers only exist where there is an asking price to discount. */}

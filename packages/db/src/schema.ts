@@ -1058,6 +1058,18 @@ export const artworkDeclarations = pgTable("artwork_declarations", {
 });
 
 /** Append-only audit trail of every exhibition lifecycle move (BE-3.08, 0051). */
+/** A visitor report on an artwork, exhibition or profile (0098). Append-only except status. */
+export const contentReports = pgTable("content_reports", {
+  id: text("id").primaryKey(),
+  subjectType: text("subject_type").notNull().$type<"artwork" | "exhibition" | "profile">(),
+  subjectId: text("subject_id").notNull(),
+  reporterUserId: text("reporter_user_id"),
+  reason: text("reason").notNull(),
+  note: text("note"),
+  status: text("status").notNull().default("open"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const exhibitionTransitions = pgTable("exhibition_transitions", {
   id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
   exhibitionId: text("exhibition_id").notNull(),
