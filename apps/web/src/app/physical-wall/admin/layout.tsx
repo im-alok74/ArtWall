@@ -90,7 +90,7 @@ const ITEMS: {
     roles: ["super_admin"],
   },
   // The virtual wall's tile takedown console lives outside /physical-wall.
-  { href: "/admin", label: "Virtual wall tiles", icon: SquareX },
+  { href: "/admin/tiles", label: "Virtual wall tiles", icon: SquareX },
 ] as const;
 
 /**

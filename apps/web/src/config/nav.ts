@@ -191,7 +191,7 @@ export const secondaryNavItems: readonly NavItem[] = [
   },
   {
     label: "Team",
-    href: "/team",
+    href: "/about/team",
     description: "The people building ArtWall",
   },
   {
