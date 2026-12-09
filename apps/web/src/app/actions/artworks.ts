@@ -76,6 +76,22 @@ const optionalText = (max: number) =>
     .max(max)
     .optional()
     .transform((value) => value || null);
+/** A whole number in range typed as text or number; blank is "not given" (null). */
+function optionalInt(label: string, min: number, max: number) {
+  return z
+    .union([z.string(), z.number()])
+    .optional()
+    .transform((value, ctx) => {
+      if (value === undefined || String(value).trim() === "") return null;
+      const n = Number(value);
+      if (!Number.isInteger(n) || n < min || n > max) {
+        ctx.addIssue({ code: "custom", message: `${label} must be a whole number from ${min} to ${max}.` });
+        return z.NEVER;
+      }
+      return n;
+    });
+}
+
 const artworkSchema = z.object({
   title: z.string().trim().min(1).max(160),
   year: z.coerce.number().int().min(1000).max(3000).optional(),
@@ -96,6 +112,14 @@ const artworkSchema = z.object({
     .transform((value) => value || null)
     .pipe(z.string().url().nullable()),
   imagePublicId: optionalText(500),
+  weightGrams: optionalInt("Weight", 1, 1_000_000),
+  condition: z
+    .union([z.enum(["new", "excellent", "good", "fair"]), z.literal("")])
+    .optional()
+    .transform((value) => value || null),
+  editionSize: optionalInt("Edition size", 1, 100_000),
+  editionNumber: optionalInt("Edition number", 1, 100_000),
+  isSigned: z.boolean().optional(),
   isPublic: z.boolean().default(true),
   /** Required to publish a work that is not public yet. */
   declarationAccepted: z.boolean().optional(),
@@ -118,6 +142,9 @@ const artworkSchema = z.object({
       }
       return paise;
     }),
+}).refine((v) => v.editionNumber === null || v.editionNumber === undefined || (v.editionSize != null && v.editionNumber <= v.editionSize), {
+  path: ["editionNumber"],
+  message: "The edition number needs an edition size and cannot be above it.",
 });
 export async function getArtworks() {
   const userId = await getUserId();

@@ -162,6 +162,12 @@ export const artworks = pgTable("artworks", {
    * which can accumulate several certificate versions along one path.
    */
   certificationPath: text("certification_path").notNull().default("lazy"),
+  /** Artist-stated facts (0101), all optional. edition_number needs edition_size and stays within it. */
+  weightGrams: integer("weight_grams"),
+  condition: text("condition").$type<"new" | "excellent" | "good" | "fair">(),
+  editionSize: integer("edition_size"),
+  editionNumber: integer("edition_number"),
+  isSigned: boolean("is_signed").notNull().default(false),
   // search_tsv: generated tsvector owned by Postgres (0018), deliberately not
   // modelled so select() on artworks doesn't ship it. Query it in raw SQL.
   createdAt: timestamp("createdAt").notNull().defaultNow(),

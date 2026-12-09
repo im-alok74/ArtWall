@@ -316,6 +316,10 @@ export default async function ArtworkDetailPage({
               }
             />
             <Fact label="Dimensions" value={artwork.dimensions} />
+            <Fact label="Weight" value={artwork.weightGrams ? `${artwork.weightGrams} g` : null} />
+            <Fact label="Condition" value={artwork.condition ? artwork.condition[0].toUpperCase() + artwork.condition.slice(1) : null} />
+            <Fact label="Artist's edition" value={artwork.editionSize ? (artwork.editionNumber ? `${artwork.editionNumber} of ${artwork.editionSize}` : `Edition of ${artwork.editionSize}`) : null} />
+            <Fact label="Signed" value={artwork.isSigned ? "Signed by the artist" : null} />
             <Fact label="Medium" value={artwork.medium} />
             <Fact label="Location" value={artwork.artistLocation} />
           </dl>

@@ -26,6 +26,11 @@ export interface EditableArtwork {
   pricePaise: number | null;
   isPublic: boolean;
   imageUrl: string | null;
+  weightGrams?: number | null;
+  condition?: string | null;
+  editionSize?: number | null;
+  editionNumber?: number | null;
+  isSigned?: boolean;
 }
 
 /** Add a work, or edit `artwork`. Editing never forces older records to fill new fields. */
@@ -58,6 +63,11 @@ export function ArtworkForm({ artwork }: { artwork?: EditableArtwork } = {}) {
         status: formData.get("status"),
         category: formData.get("category") ?? undefined,
         price: formData.get("price") ?? undefined,
+        weightGrams: formData.get("weightGrams") ?? undefined,
+        condition: formData.get("condition") ?? undefined,
+        editionSize: formData.get("editionSize") ?? undefined,
+        editionNumber: formData.get("editionNumber") ?? undefined,
+        isSigned: formData.get("isSigned") === "on",
         isPublic: formData.get("isPublic") === "on",
         declarationAccepted: formData.get("declarationAccepted") === "on",
         imageUrl: image?.url,
@@ -209,6 +219,37 @@ export function ArtworkForm({ artwork }: { artwork?: EditableArtwork } = {}) {
           </select>
         </label>
       </div>
+      <div className="grid gap-5 md:grid-cols-2">
+        <label className="text-studio-ink flex flex-col gap-2 text-sm font-medium">
+          Weight (grams, optional)
+          <input className="studio-input" {...fieldProps(fieldErrors, "weightGrams")} type="number" min={1} step={1} defaultValue={artwork?.weightGrams ?? undefined} />
+          <FieldError errors={fieldErrors} name="weightGrams" />
+        </label>
+        <label className="text-studio-ink flex flex-col gap-2 text-sm font-medium">
+          Condition (optional)
+          <select className="studio-input" name="condition" defaultValue={artwork?.condition ?? ""}>
+            <option value="">Not set</option>
+            <option value="new">New</option>
+            <option value="excellent">Excellent</option>
+            <option value="good">Good</option>
+            <option value="fair">Fair</option>
+          </select>
+        </label>
+        <label className="text-studio-ink flex flex-col gap-2 text-sm font-medium">
+          Edition size (optional)
+          <input className="studio-input" {...fieldProps(fieldErrors, "editionSize")} type="number" min={1} step={1} defaultValue={artwork?.editionSize ?? undefined} />
+          <FieldError errors={fieldErrors} name="editionSize" />
+        </label>
+        <label className="text-studio-ink flex flex-col gap-2 text-sm font-medium">
+          Edition number (optional)
+          <input className="studio-input" {...fieldProps(fieldErrors, "editionNumber")} type="number" min={1} step={1} defaultValue={artwork?.editionNumber ?? undefined} />
+          <FieldError errors={fieldErrors} name="editionNumber" />
+        </label>
+      </div>
+      <label className="text-studio-ink flex items-center gap-2 text-sm font-medium">
+        <input type="checkbox" name="isSigned" defaultChecked={artwork?.isSigned ?? false} />
+        Signed by the artist
+      </label>
       <label className="text-studio-ink flex flex-col gap-2 text-sm font-medium">
         Category
         <select className="studio-input" name="category" defaultValue={artwork?.category ?? ""}>

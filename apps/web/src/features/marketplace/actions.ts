@@ -252,6 +252,11 @@ async function artworkDetail(id: string) {
       pricePaise: artworks.pricePaise,
       category: artworks.category,
       status: artworks.status,
+      weightGrams: artworks.weightGrams,
+      condition: artworks.condition,
+      editionSize: artworks.editionSize,
+      editionNumber: artworks.editionNumber,
+      isSigned: artworks.isSigned,
       /** Own state domain (0047, Bible §18): never folded into `status`. */
       exhibitionStatus: artworks.exhibitionStatus,
       commerceStatus: artworks.commerceStatus,
