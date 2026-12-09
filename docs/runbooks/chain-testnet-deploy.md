@@ -35,8 +35,17 @@ Create five distinct addresses. Never reuse one across roles, never commit keys.
 | `ANCHOR_ADDRESS` | Daily Merkle-root cron | Holds `ANCHOR_ROLE` only. |
 | `MINT_SIGNER_ADDRESS` | `ArtwallCOA` voucher signer | Can be the existing signer. |
 
-Today the operator key is an env var (the KMS signer is not built; see "Known
-gaps"). That is acceptable on testnet only.
+The operator can be a raw key (testnet only) or an AWS KMS key (required on mainnet;
+the worker refuses a raw key on chain 8453). KMS setup, once:
+
+1. Create a KMS key in `ap-south-1`: key spec **ECC_SECG_P256K1**, usage **Sign and verify**.
+2. Give the web runtime's IAM role only `kms:Sign` and `kms:GetPublicKey` on that key.
+3. Set `CHAIN_OPERATOR_KMS_KEY_ID` (key id or ARN) and `AWS_REGION` in the web env, with the
+   usual AWS credentials for that role. When it is set it wins over `CHAIN_OPERATOR_PRIVATE_KEY`.
+4. The operator address is derived from the key: `aws kms get-public-key` returns a DER public key;
+   take its last 64 bytes (X||Y), keccak256 them, keep the last 20 bytes. The app derives it the
+   same way (`addressFromSpki`). Put that address in `OPERATOR_ADDRESS` **before** the deploy so it
+   gets the role; the worker fails with a "does not recover" error if the key is the wrong spec.
 
 ## 2. Dry run (no broadcast)
 
@@ -101,7 +110,8 @@ Then discard `DEPLOYER_PRIVATE_KEY`.
 | `BASE_SEPOLIA_RPC_URL` | your provider URL |
 | `ARTWORK_REGISTRY_ADDRESS` | from `84532.json` |
 | `REVENUE_DISTRIBUTOR_ADDRESS` | from `84532.json` |
-| `CHAIN_OPERATOR_PRIVATE_KEY` | the operator key (testnet only) |
+| `CHAIN_OPERATOR_KMS_KEY_ID` | the KMS key (preferred; see step 1) |
+| `CHAIN_OPERATOR_PRIVATE_KEY` | raw operator key, testnet only; ignored when the KMS key id is set |
 | `CHAIN_INDEX_START_BLOCK` | block number of the deploy (the indexer starts here; get it from the `DeployAll` receipt) |
 | `CHAIN_OUTBOX_ENABLED` | `true` (last, after everything above) |
 | `CHAIN_DEFAULT_ROYALTY_BPS` | optional, default `400` |
@@ -114,7 +124,7 @@ bound to the contract they were signed for.
 
 1. On staging, complete a test checkout through delivery and release the escrow
    (admin release, or the buyer confirms receipt).
-2. Check the queue: `select kind, status, attempts, last_error, tx_hash from chain_outbox order by created_at;`
+2. Check the queue on the Chain writes page (Physical Wall admin console > Blockchain Admin > Chain writes; needs the `blockchain_admin` role), or with SQL: `select kind, status, attempts, last_error, tx_hash from chain_outbox order by created_at;`
    - two rows per order item: `artwork_register`, `settlement`, both `pending`.
 3. Trigger the worker instead of waiting 5 minutes:
    `curl -H "Authorization: Bearer $CRON_SECRET" https://<staging>/api/cron/chain-outbox`
@@ -148,22 +158,25 @@ its place in `chain_index_cursor`, and re-reading a block inserts nothing (uniqu
 
 | Situation | Action |
 |---|---|
-| Stop new chain writes now | Set `CHAIN_OUTBOX_ENABLED=false` (rows already queued stay; the worker keeps draining them unless you also unset `CHAIN_OPERATOR_PRIVATE_KEY`). |
+| Stop new chain writes now | Set `CHAIN_OUTBOX_ENABLED=false` (rows already queued stay; the worker keeps draining them unless you also unset `CHAIN_OPERATOR_KMS_KEY_ID` / `CHAIN_OPERATOR_PRIVATE_KEY`). |
 | Stop everything on chain | Pauser (the Safe) calls `pause()` on each proxy. All Phase 1 writes revert while paused. |
 | Bad contract logic | Schedule an upgrade (`scheduleUpgrade`), wait the 2-day timelock, `upgradeToAndCall`. On testnet it is usually faster to redeploy and update the addresses. |
-| Leaked operator key | Safe revokes `OPERATOR_ROLE` on every proxy and grants it to a new address; rotate `CHAIN_OPERATOR_PRIVATE_KEY`. |
+| Leaked operator key | Safe revokes `OPERATOR_ROLE` on every proxy and grants it to a new address; rotate `CHAIN_OPERATOR_PRIVATE_KEY`, or for KMS disable the key and create a new one. |
 
 ## Known gaps (do not treat as mainnet-ready)
 
-- Operator key is an environment variable; the KMS signer (D-6) is not built.
+- The KMS signer is unit tested and sends real transactions through a local node with a KMS-shaped signer, but it has not been run against a real AWS KMS key.
 - The indexer reads a fixed 3-block depth and does not detect a deeper reorg; fine on Base, revisit before mainnet.
-- No Blockchain Admin console (queue view, retry, pause button).
-- Settlement is primary-sale only; wall share, secondary sales and buyer ownership
-  transfer are not wired. The outbox store and the indexer ran against a real
-  Postgres and the real contracts on Anvil (`indexer.db.test.ts`); the escrow release
-  path that enqueues the writes has not been run against a database.
-- Slither/Aderyn/Echidna, the formal OZ upgrade-layout check and a gas report are
-  not done. No external audit.
+- The Chain writes page (Blockchain Admin console) shows the queue, the indexer block and wiring, and can retry a dead write. It cannot pause the pipeline (that is still the `CHAIN_OUTBOX_ENABLED` setting) and has not been looked at in a browser.
+- Settlement is primary-sale only, with `wallOwnerBps` = 0 (decided 2026-12-09: wall owners earn
+  the booking fee only at launch; no sales share; resale deferred). Reasons: marketplace orders
+  carry no wall attribution (`order_items` has no slot), the venue share rate is still the
+  placeholder `cpol_venue_rev_v1` = 2000 bps ("confirm before launch"), a scan cannot attribute a
+  buyer (migration 0095 removed visitor data), and the app has no resale listing flow. Before
+  enabling a wall share: a fee line in checkout, a venue payout, then `wallOwnerBps` on chain.
+  Buyer ownership transfer is not wired either.
+- Slither, a 10,000-call Echidna run, a manual upgrade-layout diff and a gas table are in
+  `contracts/SLITHER.md`. Aderyn, the 100,000-call Echidna run and an external audit are not done.
 - This runbook has not been executed against Base Sepolia. The commands match
   what ran on a local Anvil node; the testnet-specific parts (explorer
   verification, Safe, faucet) are untested.
