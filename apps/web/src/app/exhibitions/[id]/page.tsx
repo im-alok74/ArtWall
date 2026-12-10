@@ -5,6 +5,9 @@ import { notFound } from "next/navigation";
 import { getPublicExhibition } from "@/features/exhibitions/actions";
 import { ExhibitionViewToggle } from "@/features/exhibitions/viewer3d/exhibition-view-toggle";
 import { cachedCatalog } from "@/lib/catalog-cache";
+import { JsonLd } from "@/components/seo/json-ld";
+import { siteConfig } from "@/config/site";
+import { exhibitionJsonLd } from "@/lib/public-json-ld";
 
 // Keyed by id: exhibitions have no slug column. Only published ones resolve.
 // Catalogue cache (PERF-2.06); also dedupes generateMetadata + the page.
@@ -18,12 +21,17 @@ export async function generateMetadata({
   const { id } = await params;
   const exh = await load(id);
   if (!exh) return { title: "Exhibition not found", robots: { index: false, follow: false } };
+  const title = `${exh.title} · ${exh.artistName}`;
+  const description = exh.description ?? `An exhibition by ${exh.artistName} on ArtWall.`;
+  const canonical = `/exhibitions/${id}`;
   return {
-    title: `${exh.title} · ${exh.artistName}`,
-    description: exh.description ?? `An exhibition by ${exh.artistName} on ArtWall.`,
+    title,
+    description,
     // Without this the root layout's `canonical: "/"` is inherited and this
     // page tells Google it is a duplicate of the homepage.
-    alternates: { canonical: `/exhibitions/${id}` },
+    alternates: { canonical },
+    // The image comes from opengraph-image.tsx beside this file.
+    openGraph: { title, description, url: canonical, siteName: siteConfig.name },
   };
 }
 
@@ -39,7 +47,8 @@ export default async function ExhibitionPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const exh = await load((await params).id);
+  const { id } = await params;
+  const exh = await load(id);
   if (!exh) notFound();
 
   return (
@@ -110,6 +119,8 @@ export default async function ExhibitionPage({
           }
         />
       )}
+
+      <JsonLd data={exhibitionJsonLd(id, exh)} />
     </div>
   );
 }
