@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from "vitest";
 
 import sitemap, { generateSitemaps } from "@/app/sitemap";
-import { makeArtwork, makeProfile, makeUser, purgeTestData } from "@/test/fixtures";
+import { makeArtwork, makeProfile, makeUser, purgeTestData, q, tid } from "@/test/fixtures";
 
 afterAll(purgeTestData);
 
@@ -43,4 +43,29 @@ test("sitemap lists seeded published artworks and skips unpublished ones", async
   expect(artworkUrls.some((u) => u.endsWith(`/artwork/${shown}`))).toBe(true);
   expect(artworkUrls.some((u) => u.endsWith(`/artwork/${privateWork}`))).toBe(false);
   expect(artworkUrls.some((u) => u.endsWith(`/artwork/${unpublishedArtist}`))).toBe(false);
+});
+
+test("sitemap lists published exhibitions and public collections only", async () => {
+  const owner = await makeUser();
+  const show = async (status: string) => {
+    const id = tid("exh");
+    await q(`insert into exhibitions (id, user_id, title, status) values ($1, $2, 'Show', $3)`, [id, owner.id, status]);
+    return id;
+  };
+  const set = async (visibility: string) => {
+    const id = tid("col");
+    await q(`insert into collections (id, owner_id, title, visibility, slug) values ($1, $2, 'Set', $3, $1)`, [id, owner.id, visibility]);
+    return id;
+  };
+  const [published, draft, paused] = [await show("published"), await show("draft"), await show("paused")];
+  const [open, closed] = [await set("public"), await set("private")];
+
+  const urls = (await sitemap()).map((e) => e.url);
+  const has = (path: string) => urls.some((u) => u.endsWith(path));
+  expect(has(`/exhibitions/${published}`)).toBe(true);
+  expect(has(`/exhibitions/${draft}`)).toBe(false);
+  expect(has(`/exhibitions/${paused}`)).toBe(false);
+  expect(has(`/collections/${open}`)).toBe(true);
+  expect(has(`/collections/${closed}`)).toBe(false);
+  expect(urls.some((u) => u.includes(owner.id))).toBe(false);
 });
