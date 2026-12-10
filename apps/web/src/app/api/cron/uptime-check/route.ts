@@ -1,4 +1,6 @@
 import { runCron } from "@/lib/cron";
+import { getSql } from "@/lib/db";
+import { pendingMigrations } from "@/lib/pending-migrations";
 import { alertAdmins } from "@/features/physical-wall/notifications";
 import { siteConfig } from "@/config/site";
 
@@ -48,6 +50,17 @@ async function checkOne(path: string): Promise<{ ok: boolean; status: number | n
   }
 }
 
+/** Deploys don't run migrations; page the admins when the database is behind the code. A failed lookup is a failure too. */
+async function checkMigrations() {
+  try {
+    const rows = await getSql().query<{ name: string }>("select name from _migrations", []);
+    const pending = pendingMigrations(process.env.EXPECTED_MIGRATIONS ?? "", rows.map((r) => r.name));
+    return { ok: pending.length === 0, pending, error: undefined as string | undefined };
+  } catch (error) {
+    return { ok: false, pending: [] as string[], error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 export async function GET(request: Request) {
   return runCron("uptime-check", request, async () => {
     const results = await Promise.all(
@@ -64,6 +77,15 @@ export async function GET(request: Request) {
           .join("\n")
       );
     }
-    return { processed: results.length, errors: failed.length, results };
+    const migrations = await checkMigrations();
+    if (!migrations.ok) {
+      const today = new Date().toISOString().slice(0, 10);
+      await alertAdmins(
+        `migrations.pending:${today}`,
+        migrations.error ? "Could not check database migrations" : `${migrations.pending.length} database migration(s) not applied`,
+        migrations.error ?? `The deployed code expects these; run pnpm db:migrate: ${migrations.pending.join(", ")}`
+      );
+    }
+    return { processed: results.length + 1, errors: failed.length + (migrations.ok ? 0 : 1), results, migrations };
   });
 }

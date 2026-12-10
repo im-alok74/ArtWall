@@ -15,6 +15,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "db:migrate": "pnpm --filter @artwall/db db:migrate",
+    "db:status": "pnpm --filter @artwall/db db:status",
     "db:check": "pnpm --filter @artwall/web db:check",
     "db:seed-accounts": "pnpm --filter @artwall/web db:seed-accounts",
     "supabase": "supabase"
