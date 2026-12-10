@@ -10,23 +10,28 @@ function fakes(events: ChainEvent[], head: number, known: Record<string, string>
   const calls: [number, number][] = [];
   const applied: { rows: ProvenanceInsert[]; cursor: number }[] = [];
   let cur = cursor;
+  let curHash: string | null = null;
+  const forked = new Set<number>(); // blocks whose hash changed under us
   const seen = new Set<string>();
   const chain: IndexerChain = {
     blockNumber: async () => head,
+    blockHash: async (b) => `h${b}${forked.has(b) ? "'" : ""}`,
     events: async (from, to) => (calls.push([from, to]), events.filter((e) => e.blockNumber >= from && e.blockNumber <= to)),
   };
   const store: IndexerStore = {
     getCursor: async () => cur,
+    getCursorHash: async () => curHash,
     resolveArtworks: async (ids) => new Map(ids.filter((i) => known[i]).map((i) => [i, known[i]])),
-    apply: async (rows, c) => {
+    apply: async (rows, c, h) => {
       applied.push({ rows, cursor: c });
       cur = c;
+      curHash = h;
       let n = 0;
       for (const r of rows) if (!seen.has(`${r.tx_hash}:${r.log_index}`)) { seen.add(`${r.tx_hash}:${r.log_index}`); n++; }
       return n;
     },
   };
-  return { chain, store, calls, applied, cursor: () => cur };
+  return { chain, store, calls, applied, forked, cursor: () => cur };
 }
 let n = 0;
 const opts = { startBlock: 100, newId: () => `p${++n}` };
@@ -77,6 +82,21 @@ describe("runIndexer", () => {
     const again = await runIndexer(f.store, f.chain, { ...opts, startBlock: 100 }); // cursor was reset by a crash before apply
     // simulate the cursor being lost: same rows come back, the (tx_hash, log_index) key rejects them
     expect(again.inserted).toBe(0);
+  });
+
+  it("stops, writing nothing, when the block it last read has been reorganised", async () => {
+    const events = [ev("ArtworkRegistered", "1", 101)];
+    const f = fakes(events, 110, { "1": "art1" });
+    await runIndexer(f.store, f.chain, opts); // cursor 107, hash h107
+    f.forked.add(107);
+    events.push(ev("OwnershipTransferred", "1", 108));
+    const later: IndexerChain = { ...f.chain, blockNumber: async () => 120 };
+    const r = await runIndexer(f.store, later, opts);
+    expect(r).toMatchObject({ reorgAt: 107, inserted: 0 });
+    expect(f.applied).toHaveLength(1);
+    expect(f.cursor()).toBe(107);
+    f.forked.delete(107); // same hash again: carries on
+    expect((await runIndexer(f.store, later, opts)).inserted).toBe(1);
   });
 
   it("orders events by block then log index", async () => {

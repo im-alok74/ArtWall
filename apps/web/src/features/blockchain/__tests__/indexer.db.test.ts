@@ -35,6 +35,15 @@ const mine = (n: number) =>
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "anvil_mine", params: [`0x${n.toString(16)}`] }),
   });
 
+async function rpc(method: string, params: unknown[] = []) {
+  const res = await fetch(process.env.BASE_SEPOLIA_RPC_URL!, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  });
+  return ((await res.json()) as { result: unknown }).result;
+}
+
 let artworkId = "";
 
 describe.skipIf(!enabled)("chain indexer (local postgres + anvil)", () => {
@@ -85,5 +94,19 @@ describe.skipIf(!enabled)("chain indexer (local postgres + anvil)", () => {
     expect((await run()).inserted).toBe(0);
     const [{ n }] = await sql.query<{ n: number }>(`select count(*)::int as n from provenance_events where artwork_id = $1`, [artworkId]);
     expect(n).toBe(3);
+
+    // A real reorg deeper than the confirmation depth: index past a snapshot, revert to it, mine a different chain.
+    const snapshot = await rpc("evm_snapshot");
+    await mine(8);
+    await new Promise((res) => setTimeout(res, 4_500));
+    expect((await run()).reorgAt).toBeUndefined();
+    const cursorBlock = async () => (await sql.query<{ last_block: string }>(`select last_block from chain_index_cursor where name = 'chain'`, []))[0].last_block;
+    const before = await cursorBlock();
+    await rpc("evm_revert", [snapshot]);
+    await rpc("evm_increaseTime", [3600]); // same height, different blocks
+    await mine(10);
+    await new Promise((res) => setTimeout(res, 4_500));
+    expect(await run()).toMatchObject({ reorgAt: Number(before), inserted: 0 });
+    expect(await cursorBlock()).toBe(before);
   }, 120_000);
 });

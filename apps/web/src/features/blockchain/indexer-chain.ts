@@ -55,6 +55,9 @@ export function viemIndexerChain(addresses: IndexerAddresses, chainId: number = 
     async blockNumber() {
       return Number(await client.getBlockNumber());
     },
+    async blockHash(block) {
+      return (await client.getBlock({ blockNumber: BigInt(block) })).hash as string;
+    },
     async events(from, to) {
       const range = { fromBlock: BigInt(from), toBlock: BigInt(to) };
       const [reg, dist] = await Promise.all([

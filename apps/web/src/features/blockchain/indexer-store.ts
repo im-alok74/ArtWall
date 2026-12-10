@@ -12,6 +12,10 @@ export function pgIndexerStore(): IndexerStore {
       const rows = (await sql.query(`select last_block from chain_index_cursor where name = $1`, [CURSOR])) as { last_block: string }[];
       return rows.length ? Number(rows[0].last_block) : null;
     },
+    async getCursorHash() {
+      const rows = (await sql.query(`select last_hash from chain_index_cursor where name = $1`, [CURSOR])) as { last_hash: string | null }[];
+      return rows[0]?.last_hash ?? null;
+    },
     // The outbox registered each artwork under idempotency key `artwork:<tokenId>` and kept the
     // off-chain artworkId in its payload. Joining artworks drops a deleted artwork here, so one
     // dangling id can never fail the whole batch (provenance_events.artwork_id is a foreign key)
@@ -29,7 +33,7 @@ export function pgIndexerStore(): IndexerStore {
       return out;
     },
     // One statement: the inserts and the cursor move commit together or not at all.
-    async apply(rows, cursor) {
+    async apply(rows, cursor, cursorHash) {
       const res = (await sql.query(
         `with ins as (
            insert into provenance_events (id, artwork_id, event_type, label, metadata, tx_hash, log_index)
@@ -40,12 +44,14 @@ export function pgIndexerStore(): IndexerStore {
            on conflict (tx_hash, log_index) where tx_hash is not null and log_index is not null do nothing
            returning 1
          ), cur as (
-           insert into chain_index_cursor (name, last_block) values ($2, $3)
+           insert into chain_index_cursor (name, last_block, last_hash) values ($2, $3, $4)
            on conflict (name) do update
-             set last_block = greatest(chain_index_cursor.last_block, excluded.last_block), updated_at = now()
+             set last_block = greatest(chain_index_cursor.last_block, excluded.last_block),
+                 last_hash = case when excluded.last_block >= chain_index_cursor.last_block then excluded.last_hash else chain_index_cursor.last_hash end,
+                 updated_at = now()
          )
          select count(*)::int as inserted from ins`,
-        [JSON.stringify(rows), CURSOR, cursor],
+        [JSON.stringify(rows), CURSOR, cursor, cursorHash],
       )) as { inserted: number }[];
       return Number(res[0].inserted);
     },
