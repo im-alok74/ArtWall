@@ -12,7 +12,9 @@ import { getProvenanceTimeline } from "@/features/coa/actions";
 import { loadEscrowSplitPreview } from "@/features/escrow/preview";
 import { EscrowSplitBreakdown } from "@/features/escrow/split-breakdown";
 import { InquireButton } from "@/features/inquiries/inquire-button";
+import { ArtworkTile } from "@/features/home/artwork-card";
 import { getArtworkDetail } from "@/features/marketplace/actions";
+import { relatedArtworks } from "@/features/marketplace/related";
 import { ArtworkTabs } from "@/features/marketplace/artwork-tabs";
 import { ArtworkViewer } from "@/features/marketplace/artwork-viewer";
 import { purchasability } from "@/features/marketplace/purchasable";
@@ -40,6 +42,8 @@ const loadTimeline = cachedCatalog(getProvenanceTimeline, "provenance", 3600);
 // rest of this page's catalogue data — they change only on review/mint
 // events, not per request.
 const loadTrustLevels = cachedCatalog(loadTrustDimensionLevels, "trust-levels", 3600);
+
+const loadRelated = cachedCatalog(relatedArtworks, "related-artworks", 3600);
 
 export async function generateMetadata({
   params,
@@ -104,6 +108,11 @@ export default async function ArtworkDetailPage({
 
   const timeline = await loadTimeline(id);
   const trustLevels = await loadTrustLevels(id);
+  // An extra, not the page: a failed read hides the strip.
+  const related = await loadRelated(id).catch((error) => {
+    console.error("[artwork] could not load related works", error);
+    return [];
+  });
   // FE-3.14: not run through cachedCatalog — commission_policy_versions is
   // not in the catalogue cache's invalidation set (expireCatalog only covers
   // artworks/artist_profiles/exhibitions/coa_certificates), and a payment
@@ -488,6 +497,19 @@ export default async function ArtworkDetailPage({
           </div>
         </div>
       </section>
+
+      {related.length > 0 && (
+        <section className="mt-16" aria-labelledby="related-works">
+          <h2 id="related-works" className="font-heading text-card">
+            Related works
+          </h2>
+          <div className="mt-6 grid grid-cols-2 gap-6 sm:grid-cols-3">
+            {related.map((item) => (
+              <ArtworkTile key={item.id} item={item} sizes="(min-width:640px) 33vw, 50vw" />
+            ))}
+          </div>
+        </section>
+      )}
 
       <JsonLd
         data={{
