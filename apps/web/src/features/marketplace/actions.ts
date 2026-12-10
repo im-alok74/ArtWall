@@ -17,6 +17,10 @@ export interface MarketplaceFilters {
   /** Inclusive bounds, in paise (artworks.price_paise). */
   minPrice?: number;
   maxPrice?: number;
+  /** Only works with an issued certificate (the artwork page's rule). */
+  certified?: boolean;
+  /** Only works in a published physical exhibition. */
+  onExhibition?: boolean;
   sort?: MarketplaceSort;
   /** Opaque `nextCursor` from the previous page. Omit for the first page. */
   cursor?: string | null;
@@ -30,6 +34,8 @@ const filtersSchema = z.object({
   category: z.string().trim().max(100).optional(),
   minPrice: z.number().optional(),
   maxPrice: z.number().optional(),
+  certified: z.boolean().optional(),
+  onExhibition: z.boolean().optional(),
   sort: z.enum(["recent", "price_asc", "price_desc", "title"]).optional(),
   cursor: z.string().trim().max(4096).nullish(),
   limit: z.number().optional(),
@@ -155,6 +161,14 @@ async function discover(filters: MarketplaceFilters): Promise<MarketplacePage> {
   }
 
   if (filters.category) conditions.push(eq(artworks.category, filters.category));
+  if (filters.certified) {
+    conditions.push(sql`exists (select 1 from coa_certificates c where c.artwork_id = "artworks"."id" and c.status = 'issued')`);
+  }
+  if (filters.onExhibition) {
+    // 'published' is the public exhibition page's rule; draft and paused do not count.
+    conditions.push(sql`exists (select 1 from exhibition_artworks ea join exhibitions e on e.id = ea.exhibition_id
+      where ea.artwork_id = "artworks"."id" and e.status = 'published' and e.kind = 'physical')`);
+  }
   // A price bound excludes unpriced works (null price_paise never compares true).
   // price_paise is an int4: clamp so an out-of-range bound filters instead of throwing.
   const paise = (n: number) => Math.min(Math.max(Math.round(n), 0), 2_147_483_647);
