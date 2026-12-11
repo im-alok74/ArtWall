@@ -81,10 +81,22 @@ export function pgOutboxStore(): OutboxStore {
         [id, txHash, now.toISOString()],
       );
     },
+    // §14: confirming the registration of a committed artwork redeems its v2 commitment, so
+    // trust and canExhibit see it on chain (status 'minted' needs the tx hash: 0029). Same
+    // statement as the confirm. A row confirmed as already applied has no tx hash; the
+    // indexer marks that commitment from the ArtworkRegistered log instead.
     async markConfirmed(id, now, blockNumber) {
       await sql.query(
-        `update chain_outbox set status = 'confirmed', confirmed_at = $2::timestamptz, block_number = $3,
-           claimed_at = null, updated_at = now() where id = $1`,
+        `with c as (
+           update chain_outbox set status = 'confirmed', confirmed_at = $2::timestamptz, block_number = $3,
+             claimed_at = null, updated_at = now() where id = $1
+           returning kind, payload, tx_hash
+         )
+         update mint_commitments m set status = 'minted', mint_tx_hash = c.tx_hash
+           from c
+          where c.kind in ('artwork_register', 'artwork_register_proof') and c.tx_hash is not null
+            and m.artwork_id = c.payload->>'artworkId' and m.leaf_version = 2
+            and m.token_id = c.payload->>'tokenId' and m.status <> 'minted'`,
         [id, now.toISOString(), blockNumber],
       );
     },

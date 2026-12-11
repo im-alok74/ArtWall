@@ -135,6 +135,9 @@ asking for a commitment afterwards is refused. If a proof registration still fin
 taken (a race), the row is marked confirmed and, when the first owner, first metadata hash or
 royalty on chain differ from the commitment, the admins get an alert that lists the differences.
 
+When the registration confirms, the commitment is marked `minted` with the transaction hash,
+so the artwork counts as on chain for trust and exhibitions (P3).
+
 `NEXT_PUBLIC_NFT_CONTRACT_ADDRESS` is the **COA**. `DeployAll` deploys a new COA;
 keep the old address in the app unless you mean to switch, because vouchers are
 bound to the contract they were signed for.

@@ -8,6 +8,8 @@ import { computeLazyMintLeaf, ZERO_BYTES32 } from "@/features/coa/hash";
 import { committedRegisterWrite, resolveRegisterProof } from "@/features/blockchain/lazy-mint-register";
 import { NotReadyError } from "@/features/blockchain/outbox-core";
 import { tokenIdFor } from "@/features/blockchain/sale-chain";
+import { enqueueChainWrite, pgOutboxStore } from "@/features/blockchain/outbox-store";
+import { loadTrustDimensions } from "@/features/policy/trust";
 
 /**
  * §14 against a real database: an artwork the artist committed to is
@@ -111,6 +113,25 @@ describe("lazy mint registration (§14)", () => {
     expect(leaf.toLowerCase()).toBe(a.leaf.toLowerCase());
     expect(verifyMerkleProof(leaf, resolved.proof, root)).toBe(true);
     expect(resolved.proof.length).toBeGreaterThan(0);
+
+    // The registration confirms: the commitment is redeemed, so trust sees the artwork on chain.
+    expect((await loadTrustDimensions(a.art)).blockchainAnchored).toBe(false);
+    await enqueueChainWrite(query, write!);
+    const [ob] = await q<{ id: string }>(`select id from chain_outbox where idempotency_key = $1`, [write!.idempotencyKey]);
+    try {
+      const store = pgOutboxStore();
+      const tx = `0x${"ab".repeat(32)}`;
+      await store.markSubmitted(ob.id, tx, new Date());
+      await store.markConfirmed(ob.id, new Date(), 123);
+      const [c] = await q<{ status: string; mint_tx_hash: string }>(`select status, mint_tx_hash from mint_commitments where id = $1`, [a.commitmentId]);
+      expect(c).toEqual({ status: "minted", mint_tx_hash: tx });
+      expect((await loadTrustDimensions(a.art)).blockchainAnchored).toBe(true);
+      // b was never registered: unchanged.
+      const [other] = await q<{ status: string }>(`select status from mint_commitments where id = $1`, [b.commitmentId]);
+      expect(other.status).toBe("committed");
+    } finally {
+      await q(`delete from chain_outbox where id = $1`, [ob.id]);
+    }
   });
 
   it("without MerkleVerifier, a committed artwork registers plainly but with the committed values; others are left to the caller", async () => {
