@@ -41,7 +41,7 @@ export function AdminSignOut() {
       type="button"
       onClick={signOut}
       disabled={pending}
-      className="border-hairline text-ink-muted hover:text-ink hover:border-hairline-strong mb-6 flex w-full items-center gap-2 rounded-md border px-3 py-2 text-sm transition-colors disabled:opacity-60"
+      className="border-hairline text-ink-muted hover:text-ink hover:border-hairline-strong flex min-h-11 w-full items-center gap-2 rounded-md border px-3 py-2 text-sm transition-colors disabled:opacity-60"
     >
       <LogOut className="size-3.5 shrink-0" aria-hidden />
       {pending ? "Signing out…" : "Sign out"}
