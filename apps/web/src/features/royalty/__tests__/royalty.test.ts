@@ -1,4 +1,4 @@
-import { decodeFunctionData, parseAbi } from "viem";
+import { decodeFunctionData, getAddress, parseAbi } from "viem";
 import { describe, expect, it } from "vitest";
 
 import { effectiveRoyalty, formatBps, MAX_ROYALTY_BPS, royaltyRequestSchema, safeSetRoyaltyCall } from "@/features/royalty/royalty";
@@ -41,7 +41,7 @@ describe("safeSetRoyaltyCall", () => {
     expect(tx.value).toBe("0");
     const decoded = decodeFunctionData({ abi: parseAbi(["function setRoyalty(uint256 tokenId, address receiver, uint96 bps)"]), data: tx.data });
     expect(decoded.functionName).toBe("setRoyalty");
-    expect(decoded.args).toEqual([42n, WALLET, 750n]);
+    expect(decoded.args).toEqual([42n, getAddress(WALLET), 750n]);
   });
   it("refuses what the contract would refuse", () => {
     expect(() => safeSetRoyaltyCall(REG, "42", WALLET, 1001)).toThrow();
