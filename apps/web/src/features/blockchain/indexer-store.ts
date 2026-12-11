@@ -64,6 +64,13 @@ export function pgIndexerStore(cursorName: string = CURSOR): IndexerStore {
            where exists (select 1 from artworks a where a.id = r.artwork_id)
            on conflict (tx_hash, log_index) where tx_hash is not null and log_index is not null do nothing
            returning 1
+         ), redeemed as (
+           -- §14: the token is on chain, so its artwork's v2 commitment is redeemed. Covers a
+           -- registration the outbox confirmed as already applied (no tx hash there).
+           update mint_commitments m set status = 'minted', mint_tx_hash = r.tx_hash
+             from jsonb_to_recordset($1::jsonb) as r(artwork_id text, event_type text, tx_hash text, metadata jsonb)
+            where r.event_type = 'registered' and m.artwork_id = r.artwork_id and m.leaf_version = 2
+              and m.token_id is not null and m.status <> 'minted'
          ), cur as (
            insert into chain_index_cursor (name, last_block, last_hash) values ($2, $3, $4)
            on conflict (name) do update

@@ -230,7 +230,7 @@ problem: read `last_error`.
 distributor `settled`; from the ExhibitionManager (when `EXHIBITION_MANAGER_ADDRESS` is set)
 `exhibited` for scheduled, started, ended and cancelled. It reads only blocks 3 deep, keeps
 its place in `chain_index_cursor`, and re-reading a block inserts nothing (unique on
-`tx_hash, log_index`). Apply migration `0103_chain_security_events.sql` first.
+`tx_hash, log_index`). Apply migration `0112_chain_security_events.sql` first.
 
 It also reads the control events of every configured contract (registry, distributor,
 wall registry, exhibition manager, merkle verifier and, with

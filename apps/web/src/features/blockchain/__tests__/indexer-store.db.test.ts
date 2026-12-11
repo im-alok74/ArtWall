@@ -6,11 +6,11 @@ import { pgIndexerStore } from "@/features/blockchain/indexer-store";
 import { makeArtwork, makeUser, purgeTestData, q, tid } from "@/test/fixtures";
 
 /**
- * The Postgres side of the indexer (0103) without a chain: tokens registered by
+ * The Postgres side of the indexer (0112) without a chain: tokens registered by
  * the §14 proof path and exhibitions the app scheduled resolve to artworks, and
  * apply stores provenance and security rows once, with the cursor, in one statement.
  */
-describe("indexer store (0103)", () => {
+describe("indexer store (0112)", () => {
   const sql = getSql();
   const cursor = tid("cursor");
   const keys: string[] = [];
@@ -62,5 +62,21 @@ describe("indexer store (0103)", () => {
     expect(sec).toEqual([{ contract: "ArtworkRegistry", event_name: "RoleGranted", block: 50 }]);
     const prov = await sql.query(`select event_type from provenance_events where tx_hash = $1`, [royaltyTx]);
     expect(prov).toEqual([{ event_type: "royalty_updated" }]);
+  });
+
+  it("an indexed registration redeems the artwork's v2 commitment, even when the outbox had no tx hash", async () => {
+    const user = await makeUser("artist");
+    const artworkId = await makeArtwork(user.id);
+    const commitmentId = tid("mint");
+    await q(
+      `insert into mint_commitments (id, artwork_id, user_id, leaf_hash, status, leaf_version, token_id)
+       values ($1, $2, $3, $4, 'committed', 2, '42')`,
+      [commitmentId, artworkId, user.id, `0x${randomBytes(32).toString("hex")}`],
+    );
+    const regTx = tx();
+    const store = pgIndexerStore(cursor);
+    const rows = [{ id: tid("prov"), artwork_id: artworkId, event_type: "registered", label: "Registered on-chain", metadata: {}, tx_hash: regTx, log_index: 0 }];
+    expect(await store.apply(rows, 60, "0xhash60")).toBe(1);
+    expect(await q(`select status, mint_tx_hash from mint_commitments where id = $1`, [commitmentId])).toEqual([{ status: "minted", mint_tx_hash: regTx }]);
   });
 });

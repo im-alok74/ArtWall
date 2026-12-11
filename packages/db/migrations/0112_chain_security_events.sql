@@ -1,4 +1,4 @@
--- 0103: the indexer reads every contract, not only the registry and distributor.
+-- 0112: the indexer reads every contract, not only the registry and distributor.
 --
 -- chain_security_events keeps the logs that change who controls a contract or
 -- how it behaves: roles granted or revoked, pause and unpause, upgrades

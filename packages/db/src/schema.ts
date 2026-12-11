@@ -1000,7 +1000,7 @@ export const chainIndexCursor = pgTable("chain_index_cursor", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
-// 0103: role, pause, upgrade, cap and wiring changes read from every contract.
+// 0112: role, pause, upgrade, cap and wiring changes read from every contract.
 // Unique on (tx_hash, log_index) in the migration.
 export const chainSecurityEvents = pgTable("chain_security_events", {
   id: text("id").primaryKey(),
