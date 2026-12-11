@@ -19,7 +19,7 @@ import {
 } from "@/lib/db/schema";
 import { computeMetadataHash, computeLazyMintLeaf, ZERO_BYTES32 } from "@/features/coa/hash";
 import { toBytes32 } from "@/features/coa/merkle";
-import { tokenIdFor } from "@/features/blockchain/sale-chain";
+import { artworkRegisterKey, tokenIdFor } from "@/features/blockchain/sale-chain";
 import { archiveCertificatePdf } from "@/features/coa/pdf-service";
 import { getActiveCommissionPolicy } from "@/features/policy/commission";
 import { getActor, hasRole } from "@/features/physical-wall/authorize";
@@ -449,6 +449,14 @@ export async function createMintCommitment(artworkId: string): Promise<Result<{ 
       .from(mintCommitments)
       .where(and(eq(mintCommitments.artworkId, artId), eq(mintCommitments.leafVersion, 2)));
     if (existing) return { id: existing.id, leafHash: existing.leafHash };
+
+    // Already registered the plain way (sold or NFC-bound before any commitment): a
+    // proof for it could never be redeemed, so there is nothing to commit to.
+    const registered = await db.execute(sql`select 1 from chain_outbox where idempotency_key = ${artworkRegisterKey(artId)} limit 1`);
+    const registeredRows = Array.isArray(registered) ? registered : ((registered as { rows?: unknown[] }).rows ?? []);
+    if (registeredRows.length > 0) {
+      throw new PreconditionError("This artwork is already being recorded on chain from its sale or NFC tag, so it does not need a mint commitment.");
+    }
 
     const royaltyBps = (await getActiveCommissionPolicy("mint_royalty")).rateBps;
     // Bible §14 lazy mint, leaf_version 2: the exact leaf ArtworkRegistry.registerWithProof

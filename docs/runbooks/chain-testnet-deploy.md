@@ -130,6 +130,11 @@ commitment ...'s day root" in `last_error` until that day's root is `confirmed`;
 registers the artwork with the artist's wallet, the certificate's metadata hash and the mint
 royalty. Check with `cast call <ArtworkRegistry> "getArtwork(uint256)" <tokenId>`.
 
+An artwork already sold or NFC-bound before any commitment is registered the plain way, so
+asking for a commitment afterwards is refused. If a proof registration still finds its token
+taken (a race), the row is marked confirmed and, when the first owner, first metadata hash or
+royalty on chain differ from the commitment, the admins get an alert that lists the differences.
+
 `NEXT_PUBLIC_NFT_CONTRACT_ADDRESS` is the **COA**. `DeployAll` deploys a new COA;
 keep the old address in the app unless you mean to switch, because vouchers are
 bound to the contract they were signed for.

@@ -106,6 +106,16 @@ describe("failures lose nothing", () => {
     expect(s.get("a").status).toBe("confirmed");
   });
 
+  it("an already-applied write that differs on chain is confirmed and reported", async () => {
+    const s = new MemStore();
+    s.add("a");
+    const c = chain({ submit: async () => { throw new AlreadyAppliedError(undefined, "registered to 0xb, commitment says 0xa"); } });
+    const res = await runOutbox(s, c, later(1000));
+    expect(res.confirmed).toBe(1);
+    expect(s.get("a").status).toBe("confirmed");
+    expect(res.mismatches).toEqual([{ key: s.get("a").idempotencyKey, message: "registered to 0xb, commitment says 0xa" }]);
+  });
+
   it("reverted tx is dead-lettered, not retried forever", async () => {
     const s = new MemStore();
     s.add("a", { status: "submitted", txHash: "0xbad", submittedAt: T0 });

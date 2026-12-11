@@ -118,3 +118,34 @@ export async function resolveRegisterProof(ref: unknown): Promise<z.infer<typeof
   if (!verifyMerkleProof(leaf, c.merkle_proof, c.root_hash)) throw new Error(`commitment ${commitmentId}: proof does not reach its root`);
   return payload;
 }
+
+export interface RegisteredRecord {
+  /** The first owner in ownershipHistory: who registered it, before any transfer. */
+  firstOwner: string;
+  /** metadataHistory[0]: the hash it was registered with. */
+  firstMetadataHash: string;
+  royaltyReceiver: string;
+  royaltyBps: number;
+}
+
+/**
+ * A proof registration found the token already registered (sold or NFC-bound
+ * the plain way before the commitment existed). The id is taken either way;
+ * this says, in plain words, how the record on chain differs from the
+ * commitment, or returns null when it matches. Royalty can differ legitimately
+ * after an admin setRoyalty, so a person reads the message before acting.
+ */
+export function registeredMismatch(
+  commitmentId: string,
+  expected: { owner: string; metadataHash: string; royaltyReceiver: string; royaltyBps: number },
+  onChain: RegisteredRecord,
+): string | null {
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const diffs: string[] = [];
+  if (!same(expected.owner, onChain.firstOwner)) diffs.push(`registered to ${onChain.firstOwner}, commitment says ${expected.owner}`);
+  if (!same(expected.metadataHash, onChain.firstMetadataHash)) diffs.push(`metadata ${onChain.firstMetadataHash}, commitment says ${expected.metadataHash}`);
+  if (!same(expected.royaltyReceiver, onChain.royaltyReceiver) || expected.royaltyBps !== onChain.royaltyBps) {
+    diffs.push(`royalty ${onChain.royaltyBps} bps to ${onChain.royaltyReceiver}, commitment says ${expected.royaltyBps} bps to ${expected.royaltyReceiver}`);
+  }
+  return diffs.length ? `mint commitment ${commitmentId}: the token was already registered differently: ${diffs.join("; ")}` : null;
+}

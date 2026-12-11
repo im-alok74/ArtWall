@@ -1,15 +1,15 @@
 import "server-only";
 
-import { createWalletClient, type Address, type Hex } from "viem";
+import { createWalletClient, parseAbi, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import type { LocalAccount } from "viem";
 import { TransactionReceiptNotFoundError } from "viem";
 
 import { chainFor, publicClientFor, resilientTransport, DEFAULT_CHAIN_ID } from "@/lib/blockchain/chain";
 import { AlreadyAppliedError, DailyCapReachedError, type OutboxChain } from "@/features/blockchain/outbox-core";
-import { isAlreadyApplied, isDailyCapReached, prepareCall, type ContractAddresses } from "@/features/blockchain/outbox-calls";
+import { artworkRegisterProofRef, isAlreadyApplied, isDailyCapReached, prepareCall, type ContractAddresses } from "@/features/blockchain/outbox-calls";
 import { kmsAccount } from "@/features/blockchain/kms-signer";
-import { resolveRegisterProof } from "@/features/blockchain/lazy-mint-register";
+import { registeredMismatch, resolveRegisterProof } from "@/features/blockchain/lazy-mint-register";
 import { awsKmsSigner } from "@/features/blockchain/kms-signer-aws";
 
 export type OperatorSigner = { kind: "kms"; keyId: string } | { kind: "key"; privateKey: Hex };
@@ -39,6 +39,14 @@ export async function operatorAccount(signer: OperatorSigner, chainId: number = 
   return privateKeyToAccount(signer.privateKey);
 }
 
+const registeredReadAbi = parseAbi([
+  "struct Artwork { address owner; address royaltyReceiver; uint96 royaltyBps; bytes32 metadataHash; bytes32 nfcTagUidHash; uint64 registeredAt; bool exists; }",
+  "struct OwnershipRecord { address owner; uint64 at; }",
+  "function getArtwork(uint256 tokenId) view returns (Artwork)",
+  "function ownershipHistory(uint256 tokenId) view returns (OwnershipRecord[])",
+  "function metadataHistory(uint256 tokenId) view returns (bytes32[])",
+]);
+
 export async function viemOutboxChain(
   cfg: { addresses: ContractAddresses; signer: OperatorSigner },
   chainId: number = DEFAULT_CHAIN_ID,
@@ -65,7 +73,32 @@ export async function viemOutboxChain(
         } as never);
         return await wallet.writeContract(request as never);
       } catch (err) {
-        if (isAlreadyApplied(err, call.alreadyAppliedErrors) || call.appliedByRevert?.(err)) throw new AlreadyAppliedError();
+        if (isAlreadyApplied(err, call.alreadyAppliedErrors) || call.appliedByRevert?.(err)) {
+          if (row.kind !== "artwork_register_proof") throw new AlreadyAppliedError();
+          // Registered the plain way before this commitment existed: say how it differs.
+          const p = payload as { tokenId: string; owner: string; metadataHash: string; royaltyReceiver: string; royaltyBps: number };
+          const tokenId = BigInt(p.tokenId);
+          const read = <T,>(functionName: string) =>
+            publicClient.readContract({ address: call.address, abi: registeredReadAbi, functionName, args: [tokenId] } as never) as Promise<T>;
+          const commitmentId = artworkRegisterProofRef.parse(row.payload).commitmentId;
+          let mismatch: string | null;
+          try {
+            const [art, owners, metadata] = await Promise.all([
+              read<{ royaltyReceiver: string; royaltyBps: bigint }>("getArtwork"),
+              read<readonly { owner: string }[]>("ownershipHistory"),
+              read<readonly string[]>("metadataHistory"),
+            ]);
+            mismatch = registeredMismatch(commitmentId, p, {
+              firstOwner: owners[0]?.owner ?? "",
+              firstMetadataHash: metadata[0] ?? "",
+              royaltyReceiver: art.royaltyReceiver,
+              royaltyBps: Number(art.royaltyBps),
+            });
+          } catch (readErr) {
+            mismatch = `mint commitment ${commitmentId}: the token was already registered, and reading its record failed (${readErr instanceof Error ? readErr.message : String(readErr)}); compare it by hand`;
+          }
+          throw new AlreadyAppliedError(undefined, mismatch ?? undefined);
+        }
         if (isDailyCapReached(err)) throw new DailyCapReachedError();
         throw err;
       }

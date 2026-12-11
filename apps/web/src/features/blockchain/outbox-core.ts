@@ -49,9 +49,17 @@ export interface OutboxChain {
   blockNumber(): Promise<number>;
 }
 
-/** The contract rejected the write because that id is already recorded. */
+/**
+ * The contract rejected the write because that id is already recorded. `mismatch`
+ * says how what is on chain differs from what this write would have recorded,
+ * when the chain read for it found a difference (the row is still confirmed:
+ * the id is taken either way, and a person has to look).
+ */
 export class AlreadyAppliedError extends Error {
-  constructor(message = "already applied on chain") {
+  constructor(
+    message = "already applied on chain",
+    readonly mismatch?: string,
+  ) {
     super(message);
     this.name = "AlreadyAppliedError";
   }
@@ -118,6 +126,8 @@ export interface OutboxRunResult {
   capped: number;
   /** Rows deferred because what they need is not ready yet (NotReadyError). */
   waiting: number;
+  /** Rows confirmed as already on chain whose on-chain record differs from the row. */
+  mismatches: { key: string; message: string }[];
 }
 
 export async function runOutbox(
@@ -127,7 +137,7 @@ export async function runOutbox(
   options: Partial<OutboxOptions> = {},
 ): Promise<OutboxRunResult> {
   const o = { ...DEFAULT_OUTBOX_OPTIONS, ...options };
-  const r: OutboxRunResult = { submitted: 0, confirmed: 0, retried: 0, dead: 0, requeued: 0, capped: 0, waiting: 0 };
+  const r: OutboxRunResult = { submitted: 0, confirmed: 0, retried: 0, dead: 0, requeued: 0, capped: 0, waiting: 0, mismatches: [] };
 
   // 1. Submit what is due.
   for (const row of await store.claimDue(now, o.batch)) {
@@ -139,6 +149,7 @@ export async function runOutbox(
       if (err instanceof AlreadyAppliedError) {
         await store.markConfirmed(row.id, now, null);
         r.confirmed++;
+        if (err.mismatch) r.mismatches.push({ key: row.idempotencyKey, message: err.mismatch });
         continue;
       }
       if (err instanceof NotReadyError) {
