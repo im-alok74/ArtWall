@@ -2,7 +2,7 @@
 // Anvil chain with all six contracts deployed, demo env, seeded accounts.
 //
 //   pnpm demo:up     set everything up (safe to re-run)
-//   pnpm demo:dev    start the app + the background jobs (chain writes, indexer)
+//   pnpm demo:start  start the app (low memory) + the background jobs (chain writes, indexer)
 //   pnpm demo:down   stop Supabase and the chain (data kept)
 //   pnpm demo:reset  stop and wipe the demo data
 //
@@ -142,7 +142,7 @@ async function main() {
   // ── 7. Done ───────────────────────────────────────────────────────────────
   log("7/7", "ready");
   console.log(`
-  App:            pnpm demo:dev   then open http://localhost:3000
+  App:            pnpm demo:start   then open http://localhost:3000 (pnpm demo:dev for hot reload, needs more memory)
   Sign-in:        every demo account and its password is in SEED-CREDENTIALS.md (repo root)
   Walkthrough:    docs/runbooks/LOCAL-DEMO.md
   Local chain:    ${RPC_URL} (chain id ${CHAIN_ID}); contracts in contracts/deployments/${CHAIN_ID}.json

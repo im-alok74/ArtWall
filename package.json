@@ -21,6 +21,7 @@
     "supabase": "supabase",
     "demo:up": "node scripts/demo/up.mjs",
     "demo:dev": "node scripts/demo/dev.mjs",
+    "demo:start": "node scripts/demo/dev.mjs --prod",
     "demo:down": "node scripts/demo/down.mjs",
     "demo:reset": "node scripts/demo/down.mjs --reset"
   },
