@@ -17,3 +17,15 @@ create table if not exists chain_pipeline_state (
 );
 
 insert into chain_pipeline_state (id) values (1) on conflict (id) do nothing;
+
+-- Closed to the browser roles like every other table (0089).
+alter table chain_pipeline_state enable row level security;
+
+do $do$
+begin
+  if exists (select 1 from pg_roles where rolname = 'artwall_app') then
+    drop policy if exists artwall_app_all on chain_pipeline_state;
+    create policy artwall_app_all on chain_pipeline_state for all to artwall_app using (true) with check (true);
+  end if;
+end
+$do$;
