@@ -1,7 +1,7 @@
 import { runCron } from "@/lib/cron";
 import { runOutbox } from "@/features/blockchain/outbox-core";
 import { pgOutboxStore } from "@/features/blockchain/outbox-store";
-import { outboxChainConfig, viemOutboxChain } from "@/features/blockchain/outbox-chain";
+import { ChainConfigError, kindsFor, outboxChainConfig, verifyOutboxContracts, viemOutboxChain } from "@/features/blockchain/outbox-chain";
 import { alertAdmins } from "@/features/physical-wall/notifications";
 
 export const dynamic = "force-dynamic";
@@ -15,13 +15,34 @@ export const maxDuration = 60;
  */
 export async function GET(request: Request) {
   return runCron("chain-outbox", request, async () => {
-    const cfg = outboxChainConfig();
-    if (!cfg) return { processed: 0, skipped: "chain not configured" };
     const now = new Date();
-    const r = await runOutbox(pgOutboxStore(), await viemOutboxChain(cfg), now);
+    const day = now.toISOString().slice(0, 10);
+    let cfg: ReturnType<typeof outboxChainConfig>;
+    try {
+      cfg = outboxChainConfig();
+    } catch (err) {
+      if (!(err instanceof ChainConfigError)) throw err;
+      // §118 allowlist: sign nothing until the addresses are fixed. One alert per day.
+      await alertAdmins(
+        `chain-outbox.allowlist:${day}`,
+        "Chain writes stopped: contract addresses failed the allowlist",
+        `Nothing was sent to the chain. Problems: ${err.problems.join("; ")}. Fix the address variables or CHAIN_ALLOWED_CONTRACTS (see "Contract allowlist" in docs/runbooks/chain-testnet-deploy.md). Queued writes are kept and go out once this passes.`,
+      );
+      return { processed: 0, skipped: "allowlist", problems: err.problems };
+    }
+    if (!cfg) return { processed: 0, skipped: "chain not configured" };
+    const problems = await verifyOutboxContracts(cfg);
+    if (problems.length > 0) {
+      await alertAdmins(
+        `chain-outbox.contract-check:${day}`,
+        "Chain writes stopped: a contract failed its on-chain check",
+        `Nothing was sent to the chain. ${problems.join("; ")}. Check the address variables against contracts/deployments/<chainid>.json and the operator's roles (see "Contract allowlist" in docs/runbooks/chain-testnet-deploy.md).`,
+      );
+      return { processed: 0, skipped: "contract check", problems };
+    }
+    const r = await runOutbox(pgOutboxStore(), await viemOutboxChain(cfg), now, { kinds: kindsFor(cfg) });
     if (r.capped > 0) {
       // One alert per UTC day: alertAdmins dedupes on the key.
-      const day = now.toISOString().slice(0, 10);
       await alertAdmins(
         `chain-outbox.daily-cap:${day}`,
         "Chain writes hit the daily cap",

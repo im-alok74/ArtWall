@@ -152,6 +152,25 @@ leaf, e.g. for another edition's certificate, could never register. Asking
 again returns the existing commitment. Editions as their own tokens would need
 an edition-aware token id in every chain path, and are not done.
 
+## Physical wall on chain (§15, §19)
+
+`features/blockchain/wall-chain.ts` maps the physical wall onto `WallRegistry`
+and `ExhibitionManager`, queued through the chain outbox in the same
+transaction as the slot change:
+
+| App event | Chain writes (each waits for the ones it needs) |
+|---|---|
+| A work goes live on a slot | `registerSlot` (first time), `registerArtwork` (shared with sales), `attestEligibility` (§119), `scheduleExhibition`, `activate` |
+| Live slot moved to `ended`, or force-released | `end` (record stays, rule 30) |
+| Registered slot to maintenance/blocked, and back | `setSlotActive(false / true)` |
+
+Ids are hashes of the app ids (`artwall:slot:v1:`, `artwall:exhibition:v1:<booking>:<slot>`),
+so a replay is a no-op. The wall is ArtWall's own: its on-chain owner is a
+pseudonym and its revenue share 0. The §119 attestation is the app's verdict at
+go-live (checklist verified, signed agreement, staff scan); the chain records
+it and re-checks it at `activate`. The curated `exhibitions` table (shows of
+many works, often virtual) has no slot and is not an on-chain exhibition.
+
 ## §118 controls
 
 All five contracts inherit `ArtwallUpgradeable`, so the controls exist once:
@@ -187,9 +206,19 @@ All five contracts inherit `ArtwallUpgradeable`, so the controls exist once:
   on-chain *backstops* — the real, tunable business numbers live off-chain in
   `commission_policies`.
 - **Event monitoring** — every state change emits.
+- **Transaction simulation** — the gateway (`features/blockchain/outbox-chain.ts`
+  and `gateway.ts`) simulates every write with `simulateContract` before it
+  signs, so a write that would revert is never broadcast, and the contract's own
+  custom error decides whether it was already applied.
+- **Contract allowlist** — `features/blockchain/contract-allowlist.ts`: the
+  configured addresses must be well formed, distinct and listed in
+  `CHAIN_ALLOWED_CONTRACTS` (required on Base mainnet); before each drain the
+  worker checks each one has code and grants the operator its roles; and the
+  signer refuses any write whose target is not one of them. Any failure stops
+  all writes and alerts the admins.
 
-Not done here, and still required before mainnet per §19: external audit,
-bug bounty, transaction simulation, contract allowlist. **MVP is testnet.**
+Not done here, and still required before mainnet per §19: external audit and
+bug bounty. **MVP is testnet.**
 
 ## Upgradeability notes
 

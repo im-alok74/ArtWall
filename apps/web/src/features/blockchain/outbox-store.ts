@@ -12,15 +12,15 @@ import type { OutboxRow, OutboxStore } from "@/features/blockchain/outbox-core";
  */
 export async function enqueueChainWrite(
   query: (text: string, params: unknown[]) => Promise<unknown[]>,
-  input: { idempotencyKey: string; kind: string; payload: unknown },
+  input: { idempotencyKey: string; kind: string; payload: unknown; dependsOn?: readonly string[] },
 ): Promise<string> {
   const id = newId("cob");
   const rows = (await query(
-    `insert into chain_outbox (id, idempotency_key, kind, payload)
-     values ($1, $2, $3, $4::jsonb)
+    `insert into chain_outbox (id, idempotency_key, kind, payload, depends_on)
+     values ($1, $2, $3, $4::jsonb, $5::text[])
      on conflict (idempotency_key) do update set idempotency_key = excluded.idempotency_key
      returning id`,
-    [id, input.idempotencyKey, input.kind, JSON.stringify(input.payload)],
+    [id, input.idempotencyKey, input.kind, JSON.stringify(input.payload), input.dependsOn?.length ? [...input.dependsOn] : null],
   )) as { id: string }[];
   return rows[0].id;
 }
@@ -54,16 +54,21 @@ export function pgOutboxStore(): OutboxStore {
   return {
     // A claim goes stale after 10 minutes (worker died mid-flight) and is re-taken;
     // FOR UPDATE SKIP LOCKED keeps two overlapping runs on disjoint rows.
-    async claimDue(now, limit) {
+    // 0100: a row with depends_on waits (spending no attempt) until every row it names is confirmed.
+    async claimDue(now, limit, kinds) {
       const rows = (await sql.query(
         `update chain_outbox set claimed_at = $1::timestamptz, updated_at = now()
          where id in (
-           select id from chain_outbox
-           where status = 'pending' and next_attempt_at <= $1::timestamptz
-             and (claimed_at is null or claimed_at < $1::timestamptz - interval '10 minutes')
-           order by created_at limit $2 for update skip locked)
+           select c.id from chain_outbox c
+           where c.status = 'pending' and c.next_attempt_at <= $1::timestamptz
+             and (c.claimed_at is null or c.claimed_at < $1::timestamptz - interval '10 minutes')
+             and ($3::text[] is null or c.kind = any($3::text[]))
+             and not exists (
+               select 1 from unnest(coalesce(c.depends_on, '{}'::text[])) as k(key)
+               where not exists (select 1 from chain_outbox d where d.idempotency_key = k.key and d.status = 'confirmed'))
+           order by c.created_at limit $2 for update of c skip locked)
          returning ${COLS}`,
-        [now.toISOString(), limit],
+        [now.toISOString(), limit, kinds ? [...kinds] : null],
       )) as Raw[];
       return rows.map(toRow);
     },

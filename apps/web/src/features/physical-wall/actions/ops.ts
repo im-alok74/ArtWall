@@ -1,5 +1,6 @@
 "use server";
 
+import { enqueueGoLiveChainWrites } from "@/features/blockchain/wall-chain-enqueue";
 import { z } from "zod";
 
 import { updateTag } from "next/cache";
@@ -419,6 +420,10 @@ export async function verifyAndGoLive(
          where id = $1`,
         [slotId]
       );
+
+      // §15: the exhibition goes on chain with the go-live, in this transaction
+      // (queued; the chain-outbox cron sends it). No-op unless CHAIN_OUTBOX_ENABLED.
+      await enqueueGoLiveChainWrites(client, bookingId, slotId);
 
       // Give the artwork its own public QR label, if it does not have one. This
       // is the code that goes on the wall beside the piece and that visitors

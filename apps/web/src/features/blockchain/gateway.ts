@@ -12,6 +12,7 @@ import { artwallCoaAbi } from "@/lib/blockchain/abi";
 import { expireCatalog } from "@/lib/catalog-cache";
 import { classifyPostRootRevert } from "@/features/coa/anchor-plan";
 import { revertArgs, revertName } from "@/features/blockchain/outbox-calls";
+import { checkAllowlist } from "@/features/blockchain/contract-allowlist";
 import { kmsAccount } from "@/features/blockchain/kms-signer";
 import { awsKmsSigner } from "@/features/blockchain/kms-signer-aws";
 import { alertAdmins } from "@/features/physical-wall/notifications";
@@ -137,7 +138,15 @@ async function submitVerifierRoot(rootId: string): Promise<{
     return { submitted: false, error: "verifier root without a day index" };
   }
 
-  const address = process.env.MERKLE_VERIFIER_ADDRESS as Address | undefined;
+  // §118 allowlist: the same checks the outbox applies (well-formed, distinct
+  // from the other contracts, pinned in CHAIN_ALLOWED_CONTRACTS where set).
+  const allow = checkAllowlist(process.env, DEFAULT_CHAIN_ID);
+  if (!allow.ok) {
+    const error = `contract allowlist: ${allow.errors.join("; ")}`;
+    await markAnchorFailed(rootId, error);
+    return { submitted: false, error };
+  }
+  const address: Address | undefined = allow.addresses.merkleVerifier;
   let account: LocalAccount | null = null;
   try {
     account = await anchorAccount(DEFAULT_CHAIN_ID);

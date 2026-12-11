@@ -26,6 +26,26 @@ export const distributorAbi = parseAbi([
   "error DailyWriteCapReached(uint256 cap)",
 ]);
 
+export const wallRegistryAbi = parseAbi([
+  "function registerSlot(uint256 slotId, bytes32 venueId, address ownerWallet, uint32 widthMm, uint32 heightMm, uint16 revenueShareBps)",
+  "function setSlotActive(uint256 slotId, bool active)",
+  "error SlotAlreadyExists(uint256 slotId)",
+  "error UnknownSlot(uint256 slotId)",
+  "error DailyWriteCapReached(uint256 cap)",
+]);
+
+export const exhibitionManagerAbi = parseAbi([
+  "function attestEligibility(uint256 artworkTokenId, uint64 until)",
+  "function scheduleExhibition(uint256 exhibitionId, uint256 slotId, uint256 artworkTokenId, uint64 startAt, uint64 endAt)",
+  "function activate(uint256 exhibitionId)",
+  "function end(uint256 exhibitionId)",
+  "function cancel(uint256 exhibitionId)",
+  "error ExhibitionAlreadyExists(uint256 exhibitionId)",
+  "error UnknownExhibition(uint256 exhibitionId)",
+  "error IllegalTransition(uint8 from, uint8 to)",
+  "error DailyWriteCapReached(uint256 cap)",
+]);
+
 const hex32 = z.string().regex(/^0x[0-9a-fA-F]{64}$/);
 const addr = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
 const uint = z.union([z.string().regex(/^\d+$/), z.number().int().nonnegative()]).transform((v) => BigInt(v));
@@ -89,24 +109,105 @@ export const nfcBindPayload = z.object({
   nfcTagUidHash: hex32,
 });
 
-export const OUTBOX_KINDS = ["settlement", "artwork_register", "artwork_register_proof", "ownership_transfer", "nfc_bind"] as const;
+const u32 = z.number().int().min(1).max(4_294_967_295);
+const u64 = uint.refine((v) => v > 0n && v < 2n ** 64n, "must fit uint64 and be nonzero");
+
+export const slotRegisterPayload = z.object({
+  pwSlotId: z.string().optional(), // off-chain id; for the indexer only
+  slotId: uint,
+  venueId: hex32,
+  ownerWallet: addr,
+  widthMm: u32,
+  heightMm: u32,
+  revenueShareBps: z.number().int().min(0).max(5000),
+});
+
+export const slotActivePayload = z.object({ slotId: uint, active: z.boolean() });
+
+export const exhibitionAttestPayload = z.object({ artworkTokenId: uint, until: u64 });
+
+export const exhibitionSchedulePayload = z.object({
+  bookingId: z.string().optional(), // off-chain id; for the indexer only
+  exhibitionId: uint,
+  slotId: uint,
+  artworkTokenId: uint,
+  startAt: u64,
+  endAt: u64,
+});
+
+export const exhibitionIdPayload = z.object({ exhibitionId: uint });
+
+export const OUTBOX_KINDS = [
+  "settlement",
+  "artwork_register",
+  "artwork_register_proof",
+  "ownership_transfer",
+  "nfc_bind",
+  "slot_register",
+  "slot_active",
+  "exhibition_attest",
+  "exhibition_schedule",
+  "exhibition_activate",
+  "exhibition_end",
+  "exhibition_cancel",
+] as const;
 export type OutboxKind = (typeof OUTBOX_KINDS)[number];
+
+/** Wall and exhibition kinds need their two contracts configured; until then those rows wait unclaimed. */
+const WALL_KINDS: readonly OutboxKind[] = [
+  "slot_register",
+  "slot_active",
+  "exhibition_attest",
+  "exhibition_schedule",
+  "exhibition_activate",
+  "exhibition_end",
+  "exhibition_cancel",
+];
 
 export interface ContractAddresses {
   artworkRegistry: Address;
   revenueDistributor: Address;
+  wallRegistry?: Address;
+  exhibitionManager?: Address;
+}
+
+/** The kinds this deployment can submit. Rows of any other kind stay pending (nothing lost). */
+export function supportedKinds(a: ContractAddresses): OutboxKind[] {
+  const wall = Boolean(a.wallRegistry && a.exhibitionManager);
+  return OUTBOX_KINDS.filter((k) => wall || !WALL_KINDS.includes(k));
 }
 
 export type PreparedCall = {
   address: Address;
-  abi: typeof registryAbi | typeof distributorAbi;
-  functionName: "registerArtwork" | "registerWithProof" | "recordSettlement" | "transferOwnership" | "bindNfcTag";
+  abi: typeof registryAbi | typeof distributorAbi | typeof wallRegistryAbi | typeof exhibitionManagerAbi;
+  functionName:
+    | "registerArtwork"
+    | "registerWithProof"
+    | "recordSettlement"
+    | "transferOwnership"
+    | "bindNfcTag"
+    | "registerSlot"
+    | "setSlotActive"
+    | "attestEligibility"
+    | "scheduleExhibition"
+    | "activate"
+    | "end"
+    | "cancel";
   args: readonly unknown[];
   /** Revert names that mean "the chain already has this id" (success, not failure). */
   alreadyAppliedErrors: string[];
   /** For a revert that means success only with particular arguments. */
   appliedByRevert?: (err: unknown) => boolean;
+  /**
+   * A revert that means "already applied" only for one value of its first
+   * argument, e.g. IllegalTransition(from = Ended, to = Ended) is a replay of
+   * end(), but IllegalTransition(from = Cancelled, to = Ended) is a real failure.
+   */
+  alreadyAppliedWhen?: { error: string; firstArg: number };
 };
+
+/** ExhibitionManager.Status as numbered on chain. */
+export const EXHIBITION_STATUS = { None: 0, Scheduled: 1, Active: 2, Ended: 3, Cancelled: 4 } as const;
 
 /** Throws a ZodError on a bad payload: the caller dead-letters it, it can never succeed. */
 export function prepareCall(kind: string, payload: unknown, a: ContractAddresses): PreparedCall {
@@ -170,6 +271,57 @@ export function prepareCall(kind: string, payload: unknown, a: ContractAddresses
       },
     };
   }
+  if ((WALL_KINDS as readonly string[]).includes(kind)) {
+    const wall = a.wallRegistry;
+    const exm = a.exhibitionManager;
+    if (!wall || !exm) throw new Error(`outbox kind ${kind} needs WALL_REGISTRY_ADDRESS and EXHIBITION_MANAGER_ADDRESS`);
+    if (kind === "slot_register") {
+      const p = slotRegisterPayload.parse(payload);
+      return {
+        address: wall,
+        abi: wallRegistryAbi,
+        functionName: "registerSlot",
+        args: [p.slotId, p.venueId as Hex, p.ownerWallet as Address, p.widthMm, p.heightMm, p.revenueShareBps],
+        alreadyAppliedErrors: ["SlotAlreadyExists"],
+      };
+    }
+    if (kind === "slot_active") {
+      const p = slotActivePayload.parse(payload);
+      // Setting the same flag twice is harmless on chain; replays are stopped by the key (`slot-active:<slot>:<version>`).
+      return { address: wall, abi: wallRegistryAbi, functionName: "setSlotActive", args: [p.slotId, p.active], alreadyAppliedErrors: [] };
+    }
+    if (kind === "exhibition_attest") {
+      const p = exhibitionAttestPayload.parse(payload);
+      // Re-attesting overwrites eligibleUntil with the same value: no "already applied" revert needed.
+      return { address: exm, abi: exhibitionManagerAbi, functionName: "attestEligibility", args: [p.artworkTokenId, p.until], alreadyAppliedErrors: [] };
+    }
+    if (kind === "exhibition_schedule") {
+      const p = exhibitionSchedulePayload.parse(payload);
+      return {
+        address: exm,
+        abi: exhibitionManagerAbi,
+        functionName: "scheduleExhibition",
+        args: [p.exhibitionId, p.slotId, p.artworkTokenId, p.startAt, p.endAt],
+        alreadyAppliedErrors: ["ExhibitionAlreadyExists"],
+      };
+    }
+    const p = exhibitionIdPayload.parse(payload);
+    const [functionName, target] =
+      kind === "exhibition_activate"
+        ? (["activate", EXHIBITION_STATUS.Active] as const)
+        : kind === "exhibition_end"
+          ? (["end", EXHIBITION_STATUS.Ended] as const)
+          : (["cancel", EXHIBITION_STATUS.Cancelled] as const);
+    // A replay after the transition landed reverts IllegalTransition(from = target): the chain already has it.
+    return {
+      address: exm,
+      abi: exhibitionManagerAbi,
+      functionName,
+      args: [p.exhibitionId],
+      alreadyAppliedErrors: [],
+      alreadyAppliedWhen: { error: "IllegalTransition", firstArg: target },
+    };
+  }
   throw new Error(`unknown outbox kind: ${kind}`);
 }
 
@@ -194,9 +346,15 @@ export function revertArgs(err: unknown): readonly unknown[] | undefined {
   return revertData(err)?.args;
 }
 
-export function isAlreadyApplied(err: unknown, names: string[]): boolean {
+export function isAlreadyApplied(err: unknown, names: string[], when?: PreparedCall["alreadyAppliedWhen"]): boolean {
   const n = revertName(err);
-  return n !== null && names.includes(n);
+  if (n === null) return false;
+  if (names.includes(n)) return true;
+  if (when && n === when.error) {
+    const first = revertArgs(err)?.[0];
+    return first !== undefined && Number(first) === when.firstArg;
+  }
+  return false;
 }
 
 /** The contract's §118 daily write cap is used up for today (ArtwallUpgradeable.rateLimited). */

@@ -1,13 +1,14 @@
 import "server-only";
 
-import { createWalletClient, parseAbi, type Address, type Hex } from "viem";
+import { createWalletClient, keccak256, parseAbi, toBytes, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import type { LocalAccount } from "viem";
 import { TransactionReceiptNotFoundError } from "viem";
 
 import { chainFor, publicClientFor, resilientTransport, DEFAULT_CHAIN_ID } from "@/lib/blockchain/chain";
 import { AlreadyAppliedError, DailyCapReachedError, type OutboxChain } from "@/features/blockchain/outbox-core";
-import { artworkRegisterProofRef, isAlreadyApplied, isDailyCapReached, prepareCall, type ContractAddresses } from "@/features/blockchain/outbox-calls";
+import { artworkRegisterProofRef, isAlreadyApplied, isDailyCapReached, prepareCall, supportedKinds, type ContractAddresses } from "@/features/blockchain/outbox-calls";
+import { assertWriteAllowed, checkAllowlist } from "@/features/blockchain/contract-allowlist";
 import { kmsAccount } from "@/features/blockchain/kms-signer";
 import { registeredMismatch, resolveRegisterProof } from "@/features/blockchain/lazy-mint-register";
 import { awsKmsSigner } from "@/features/blockchain/kms-signer-aws";
@@ -17,21 +18,74 @@ export type OperatorSigner = { kind: "kms"; keyId: string } | { kind: "key"; pri
 /**
  * Env:
  *   ARTWORK_REGISTRY_ADDRESS, REVENUE_DISTRIBUTOR_ADDRESS  (from deployments/<chainid>.json)
+ *   WALL_REGISTRY_ADDRESS, EXHIBITION_MANAGER_ADDRESS      optional; wall/exhibition rows wait until both are set
+ *   CHAIN_ALLOWED_CONTRACTS      comma list of the deployed proxies; required on Base mainnet (contract-allowlist.ts)
  *   CHAIN_OPERATOR_KMS_KEY_ID    AWS KMS key (ECC_SECG_P256K1) holding the operator role; preferred.
  *   CHAIN_OPERATOR_PRIVATE_KEY   raw key, testnet only; ignored when the KMS key id is set.
  *
  * The raw-key path is the same trust boundary the mint signer uses today and is refused on
  * Base mainnet (see operatorAccount): a mainnet operator must be KMS-held (Phase 0 D-6).
  */
-export function outboxChainConfig(): { addresses: ContractAddresses; signer: OperatorSigner } | null {
-  const artworkRegistry = process.env.ARTWORK_REGISTRY_ADDRESS as Address | undefined;
-  const revenueDistributor = process.env.REVENUE_DISTRIBUTOR_ADDRESS as Address | undefined;
+export type OutboxChainConfig = { addresses: ContractAddresses; signer: OperatorSigner; allowed: ReadonlySet<string> };
+
+/** The allowlist rejected the configuration: nothing may be signed until it is fixed. */
+export class ChainConfigError extends Error {
+  constructor(readonly problems: string[]) {
+    super(`chain contracts misconfigured: ${problems.join("; ")}`);
+    this.name = "ChainConfigError";
+  }
+}
+
+export function outboxChainConfig(chainId: number = DEFAULT_CHAIN_ID): OutboxChainConfig | null {
+  const verdict = checkAllowlist(process.env, chainId);
+  if (!verdict.ok) throw new ChainConfigError(verdict.errors);
+  const { artworkRegistry, revenueDistributor, wallRegistry, exhibitionManager } = verdict.addresses;
   if (!artworkRegistry || !revenueDistributor) return null;
   const keyId = process.env.CHAIN_OPERATOR_KMS_KEY_ID;
   const privateKey = process.env.CHAIN_OPERATOR_PRIVATE_KEY as Hex | undefined;
   const signer: OperatorSigner | null = keyId ? { kind: "kms", keyId } : privateKey ? { kind: "key", privateKey } : null;
-  return signer ? { addresses: { artworkRegistry, revenueDistributor }, signer } : null;
+  if (!signer) return null;
+  return { addresses: { artworkRegistry, revenueDistributor, wallRegistry, exhibitionManager }, signer, allowed: verdict.allowed };
 }
+
+const roleAbi = parseAbi(["function hasRole(bytes32 role, address account) view returns (bool)"]);
+const OPERATOR_ROLE = keccak256(toBytes("OPERATOR_ROLE"));
+const ATTESTOR_ROLE = keccak256(toBytes("ATTESTOR_ROLE"));
+
+/**
+ * The on-chain half of the allowlist, run before each drain: every configured
+ * address holds contract code and grants this operator the role its writes
+ * need. A wrong address (an EOA, another project's contract, a stale proxy)
+ * fails here instead of eating attempts or, worse, succeeding somewhere else.
+ * Returns the problems found; empty means safe to submit.
+ */
+export async function verifyOutboxContracts(cfg: OutboxChainConfig, chainId: number = DEFAULT_CHAIN_ID): Promise<string[]> {
+  const publicClient = publicClientFor(chainId);
+  const account = await operatorAccount(cfg.signer, chainId);
+  const checks: [string, Address | undefined, Hex[]][] = [
+    ["ArtworkRegistry", cfg.addresses.artworkRegistry, [OPERATOR_ROLE]],
+    ["RevenueDistributor", cfg.addresses.revenueDistributor, [OPERATOR_ROLE]],
+    ["WallRegistry", cfg.addresses.wallRegistry, [OPERATOR_ROLE]],
+    ["ExhibitionManager", cfg.addresses.exhibitionManager, [OPERATOR_ROLE, ATTESTOR_ROLE]],
+  ];
+  const problems: string[] = [];
+  for (const [name, address, roles] of checks) {
+    if (!address) continue;
+    const code = await publicClient.getCode({ address });
+    if (!code || code === "0x") {
+      problems.push(`${name} at ${address} has no contract code`);
+      continue;
+    }
+    for (const role of roles) {
+      const ok = await publicClient.readContract({ address, abi: roleAbi, functionName: "hasRole", args: [role, account.address] });
+      if (!ok) problems.push(`${name} at ${address} does not grant the operator ${role === OPERATOR_ROLE ? "OPERATOR_ROLE" : "ATTESTOR_ROLE"}`);
+    }
+  }
+  return problems;
+}
+
+/** Kinds the drain may claim with this configuration. */
+export const kindsFor = (cfg: OutboxChainConfig) => supportedKinds(cfg.addresses);
 
 export async function operatorAccount(signer: OperatorSigner, chainId: number = DEFAULT_CHAIN_ID): Promise<LocalAccount> {
   if (signer.kind === "kms") return kmsAccount(awsKmsSigner(signer.keyId));
@@ -48,7 +102,7 @@ const registeredReadAbi = parseAbi([
 ]);
 
 export async function viemOutboxChain(
-  cfg: { addresses: ContractAddresses; signer: OperatorSigner },
+  cfg: OutboxChainConfig,
   chainId: number = DEFAULT_CHAIN_ID,
 ): Promise<OutboxChain> {
   const publicClient = publicClientFor(chainId);
@@ -61,6 +115,7 @@ export async function viemOutboxChain(
       // (NotReadyError until the day's root is anchored, which costs no attempt).
       const payload = row.kind === "artwork_register_proof" ? await resolveRegisterProof(row.payload) : row.payload;
       const call = prepareCall(row.kind, payload, cfg.addresses);
+      assertWriteAllowed(call.address, cfg.allowed);
       try {
         // Simulate first: a contract that already has this id answers with its own
         // custom error, which is how a re-submission after a crash becomes a success.
@@ -73,7 +128,7 @@ export async function viemOutboxChain(
         } as never);
         return await wallet.writeContract(request as never);
       } catch (err) {
-        if (isAlreadyApplied(err, call.alreadyAppliedErrors) || call.appliedByRevert?.(err)) {
+        if (isAlreadyApplied(err, call.alreadyAppliedErrors, call.alreadyAppliedWhen) || call.appliedByRevert?.(err)) {
           if (row.kind !== "artwork_register_proof") throw new AlreadyAppliedError();
           // Registered the plain way before this commitment existed: say how it differs.
           const p = payload as { tokenId: string; owner: string; metadataHash: string; royaltyReceiver: string; royaltyBps: number };
