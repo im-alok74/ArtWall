@@ -143,6 +143,20 @@ jobs:
         working-directory: contracts
         run: slither . --filter-paths "lib/|test/|script/|echidna/" --fail-high
 
+      # A proxied contract's storage must only ever grow at the end. The layout is
+      # snapshotted in contracts/storage-layout.txt; any change fails here until the
+      # snapshot is updated in the same PR, so a reviewer sees the diff.
+      - name: Storage layout (fails on any change to the snapshot)
+        working-directory: contracts
+        run: |
+          bash script/storage-layout.sh > /tmp/storage-layout.txt
+          cat /tmp/storage-layout.txt
+          if [ -f storage-layout.txt ]; then
+            diff -u storage-layout.txt /tmp/storage-layout.txt
+          else
+            echo "::warning::contracts/storage-layout.txt is missing; commit the layout above as the snapshot."
+          fi
+
   # The Railway scheduler (apps/api). Plain Node, no database and no network
   # access needed — run-job.test.js stubs global fetch — so this is the
   # cheapest job in the workflow.
