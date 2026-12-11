@@ -1498,6 +1498,8 @@ export const sellerOrders = pgTable("seller_orders", {
   totalPaise: integer("total_paise").notNull(),
   platformFeePaise: integer("platform_fee_paise").notNull(),
   curatorFeePaise: integer("curator_fee_paise").notNull().default(0),
+  /** 0113 (§A15): the consigning gallery's commission, held until the certificate transfers. */
+  facilitatorFeePaise: integer("facilitator_fee_paise").notNull().default(0),
   sellerNetPaise: integer("seller_net_paise").notNull(),
   commissionPolicyVersionId: text("commission_policy_version_id").notNull(),
   refundedPaise: integer("refunded_paise").notNull().default(0),
@@ -1531,6 +1533,10 @@ export const orderItems = pgTable("order_items", {
   platformFeePaise: integer("platform_fee_paise").notNull(),
   curatorUserId: text("curator_user_id"),
   curatorFeePaise: integer("curator_fee_paise").notNull().default(0),
+  /** 0113 (§A15): the gallery recorded as facilitator, from the artwork's active consignment at checkout. */
+  facilitatorUserId: text("facilitator_user_id"),
+  consignmentId: text("consignment_id"),
+  facilitatorFeePaise: integer("facilitator_fee_paise").notNull().default(0),
   sellerNetPaise: integer("seller_net_paise").notNull(),
   active: boolean("active").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -1590,6 +1596,43 @@ export const payouts = pgTable("payouts", {
   paidAt: timestamp("paid_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/* ── Gallery commission on certificate transfer (0113, Bible §A15) ─────────── */
+
+/** A gallery (active curator) consigns or represents an artwork; the artist confirms it. */
+export const consignments = pgTable("consignments", {
+  id: text("id").primaryKey(),
+  artworkId: text("artwork_id").notNull(),
+  galleryUserId: text("gallery_user_id").notNull(),
+  artistUserId: text("artist_user_id").notNull(),
+  kind: text("kind").notNull(), // 'consignment' | 'gallery'
+  commissionBps: integer("commission_bps").notNull(),
+  commissionPolicyId: text("commission_policy_id").notNull(),
+  status: text("status").notNull().default("proposed"), // proposed | active | rejected | ended
+  note: text("note"),
+  proposedAt: timestamp("proposed_at", { withTimezone: true }).notNull().defaultNow(),
+  confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+  endedAt: timestamp("ended_at", { withTimezone: true }),
+  endedBy: text("ended_by"),
+});
+
+/** The gallery's commission on one sold work: held at escrow release, paid once the certificate transfers. */
+export const facilitatorCommissions = pgTable("facilitator_commissions", {
+  id: text("id").primaryKey(),
+  orderItemId: text("order_item_id").notNull(),
+  sellerOrderId: text("seller_order_id").notNull(),
+  consignmentId: text("consignment_id").notNull(),
+  facilitatorUserId: text("facilitator_user_id").notNull(),
+  sellerId: text("seller_id").notNull(),
+  amountPaise: integer("amount_paise").notNull(),
+  status: text("status").notNull().default("held"), // held | paid | returned
+  resolvedVia: text("resolved_via"), // transfer | admin
+  resolvedBy: text("resolved_by"),
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  resolutionNote: text("resolution_note"),
+  commissionPolicyVersionId: text("commission_policy_version_id").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 /* ── Artwork inquiries (0069) ─────────────────────────────────────────────── */

@@ -223,10 +223,13 @@ export async function purgeTestData() {
     await client.query(`delete from escrow_releases where escrow_hold_id in (select id from escrow_holds where seller_order_id in (${sos}))`, [like]);
     await client.query(`delete from escrow_holds where seller_order_id in (${sos})`, [like]);
     await client.query(`delete from payouts where seller_order_id in (${sos})`, [like]);
+    // 0113 (§A15): held gallery commissions and consignments.
+    await client.query(`delete from facilitator_commissions where seller_order_id in (${sos})`, [like]);
     await client.query(`delete from order_refunds where order_id in (${ords})`, [like]);
     await client.query(`delete from order_events where order_id in (${ords})`, [like]);
     await client.query(`delete from order_payments where order_id in (${ords})`, [like]);
     await client.query(`delete from order_items where order_id in (${ords})`, [like]);
+    await client.query(`delete from consignments where gallery_user_id like $1 or artist_user_id like $1`, [like]);
     await client.query(`delete from seller_orders where id in (${sos})`, [like]);
     await client.query(`delete from orders where id in (${ords})`, [like]);
     await client.query(`delete from cart_items where user_id like $1`, [like]);

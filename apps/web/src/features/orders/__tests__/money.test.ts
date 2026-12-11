@@ -112,3 +112,58 @@ describe("splitRelease (partial-refund math)", () => {
     expect(() => splitRelease({ ...base, remainingPaise: -1 })).toThrow();
   });
 });
+
+describe("§A15 gallery commission (facilitator)", () => {
+  const consigned = (price: number, bps = 1500, curator: string | null = null) => ({
+    ...line("a", "s", price, curator),
+    facilitator: { userId: "gal_1", consignmentId: "cons_1", bps },
+  });
+
+  it("takes the gallery's share out of the artist's, and the four parts sum to the price", () => {
+    for (const price of [1, 7, 99, 1_000, 123_457, 500_000]) {
+      const p = priceLine(consigned(price), SPLIT);
+      expect(p.platformFeePaise + p.curatorFeePaise + p.facilitatorFeePaise + p.sellerNetPaise).toBe(price);
+      expect(p.sellerNetPaise).toBeGreaterThanOrEqual(0);
+    }
+    // Bible §12: platform as policy (5% in cpv_v1), consignment 15%, artist the rest.
+    expect(priceLine(consigned(100_000), SPLIT)).toMatchObject({ platformFeePaise: 5_000, facilitatorFeePaise: 15_000, curatorFeePaise: 0, sellerNetPaise: 80_000 });
+  });
+
+  it("a consigned work pays no curator-collection share, so the artist never pays two commissions", () => {
+    const p = priceLine(consigned(100_000, 500, "cur_1"), SPLIT);
+    expect(p.curatorUserId).toBeNull();
+    expect(p.curatorFeePaise).toBe(0);
+    expect(p.facilitatorFeePaise).toBe(5_000);
+  });
+
+  it("no facilitator means no gallery fee", () => {
+    expect(priceLine(line("a", "s", 100_000), SPLIT).facilitatorFeePaise).toBe(0);
+  });
+
+  it("refuses a rate that is out of range or would leave the artist below zero", () => {
+    expect(() => priceLine(consigned(1_000, 0), SPLIT)).toThrow();
+    expect(() => priceLine(consigned(1_000, 10_001), SPLIT)).toThrow();
+    expect(() => priceLine(consigned(1_000, 9_600), SPLIT)).toThrow(); // 5% platform + 96% gallery
+  });
+
+  it("groups carry the gallery fee, and the split still sums to the subtotal", () => {
+    const groups = groupBySeller([consigned(200_000), line("b", "s", 100_000)], SPLIT, 25_000);
+    expect(groups).toHaveLength(1);
+    const g = groups[0];
+    expect(g.facilitatorFeePaise).toBe(30_000);
+    expect(g.platformFeePaise + g.curatorFeePaise + g.facilitatorFeePaise + g.sellerNetPaise).toBe(g.subtotalPaise);
+  });
+
+  it("release sets the gallery's share aside per work, pro-rata after a partial refund", () => {
+    const base = { holdPaise: 225_000, platformTotalPaise: 10_000, curatorTotals: {}, facilitatorTotals: { oit_1: 30_000 } };
+    const full = splitRelease({ ...base, remainingPaise: 225_000 });
+    expect(full.facilitators.oit_1).toBe(30_000);
+    expect(full.platformPaise + full.facilitators.oit_1 + full.artistPaise).toBe(225_000);
+    for (const remaining of [1, 50_000, 112_500, 224_999]) {
+      const s = splitRelease({ ...base, remainingPaise: remaining });
+      expect(s.platformPaise + s.facilitators.oit_1 + s.artistPaise).toBe(remaining);
+      expect(s.facilitators.oit_1).toBeLessThanOrEqual(30_000);
+    }
+    expect(splitRelease({ ...base, remainingPaise: 112_500 }).facilitators.oit_1).toBe(15_000);
+  });
+});

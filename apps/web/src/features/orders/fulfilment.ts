@@ -1,6 +1,7 @@
 import "server-only";
 
 import { expireOverdueCheckouts } from "@/features/orders/checkout";
+import { settleFacilitatorCommissions } from "@/features/consignments/settle";
 import { releaseSellerOrderEscrow } from "@/features/orders/escrow";
 import { notifyOrderUser } from "@/features/orders/notify";
 import { processOrderRefund, requestSellerOrderRefund, type RefundKind } from "@/features/orders/refunds";
@@ -148,12 +149,14 @@ export interface SweepResult {
   expired: number;
   timedOut: number;
   released: number;
+  /** §A15: held gallery commissions paid because their certificate transfer confirmed. */
+  galleryCommissionsPaid: number;
   errors: number;
 }
 
 /** Daily sweep: lapse unpaid checkouts, refund unaccepted orders, release eligible escrow. Each item is its own transaction. */
 export async function runOrderSweep(until = Infinity): Promise<SweepResult> {
-  const out: SweepResult = { expired: 0, timedOut: 0, released: 0, errors: 0 };
+  const out: SweepResult = { expired: 0, timedOut: 0, released: 0, galleryCommissionsPaid: 0, errors: 0 };
   out.expired = await inTransaction((c) => expireOverdueCheckouts(c, 200));
 
   const unaccepted = await pool.query<{ id: string }>(`select id from seller_orders where status = 'paid' and accept_by < now() order by accept_by limit 50`);
@@ -181,5 +184,10 @@ export async function runOrderSweep(until = Infinity): Promise<SweepResult> {
       console.error("[orders] release failed", id, e);
     }
   }
+
+  // §A15: a held gallery commission is paid once its certificate transfer has confirmed on chain.
+  const settled = await settleFacilitatorCommissions(until);
+  out.galleryCommissionsPaid = settled.paid;
+  out.errors += settled.errors;
   return out;
 }

@@ -31,7 +31,14 @@ import { PreconditionError } from "@/features/physical-wall/actions/shared";
  * slot IDs are treated as Growth-phase / N/A for MVP; only the revenue-share
  * rate itself is implemented here.
  */
-export type CommissionKind = "curator_commission" | "mint_royalty" | "platform_commission" | "venue_revenue_share";
+export type CommissionKind =
+  | "curator_commission"
+  | "mint_royalty"
+  | "platform_commission"
+  | "venue_revenue_share"
+  // 0113 (§A15): the most a consignment / a gallery representation may take on a primary sale.
+  | "consignment_commission"
+  | "gallery_commission";
 
 export interface ActiveCommissionPolicy {
   id: string;

@@ -16,7 +16,8 @@ import { newId, PreconditionError } from "@/features/physical-wall/actions/share
  * -amount, and every capture / release / refund writes rows that sum to zero.
  *
  *   capture : -hold (escrow_hold)            +hold (escrow_hold)
- *   release : -remaining (escrow_hold)       +platform +artist +curator(s) = remaining
+ *   release : -remaining (escrow_hold)       +platform +artist +curator(s) +gallery hold(s) = remaining
+ *   transfer: -amount (facilitator_commission_held)  +amount (facilitator_commission_paid)   (§A15, consignments/settle.ts)
  *   refund  : -amount (escrow_hold)          +amount (escrow_refund)
  *
  * One hold per sub-order, for the sub-order total (items + shipping), because
@@ -25,7 +26,7 @@ import { newId, PreconditionError } from "@/features/physical-wall/actions/share
  * refund never touches this hold.
  */
 
-interface LedgerEntry {
+export interface LedgerEntry {
   type: "revenue" | "expense";
   category: string;
   amountPaise: number;
@@ -33,7 +34,7 @@ interface LedgerEntry {
   sourceRef: string;
 }
 
-async function writeLedger(client: PoolClient, rows: LedgerEntry[], policyVersionId: string, createdBy: string | null): Promise<string[]> {
+export async function writeLedger(client: PoolClient, rows: LedgerEntry[], policyVersionId: string, createdBy: string | null): Promise<string[]> {
   const ids: string[] = [];
   for (const r of rows) {
     const id = newId("led");
@@ -159,11 +160,19 @@ export async function releaseSellerOrderEscrow(
     [sellerOrderId]
   );
   const curatorTotals = Object.fromEntries(items.map((r) => [r.curator_user_id!, Number(r.fee)]));
+  // §A15: a consigning gallery's commission is set aside here and held until the certificate transfers.
+  const { rows: facItems } = await client.query<{ id: string; facilitator_user_id: string; consignment_id: string; fee: number }>(
+    `select id, facilitator_user_id, consignment_id, facilitator_fee_paise as fee from order_items
+     where seller_order_id = $1 and facilitator_fee_paise > 0 order by id`,
+    [sellerOrderId]
+  );
+  const facilitatorTotals = Object.fromEntries(facItems.map((r) => [r.id, Number(r.fee)]));
   const split = splitRelease({
     remainingPaise: remaining,
     holdPaise: hold.amount_paise,
     platformTotalPaise: so.platform_fee_paise,
     curatorTotals,
+    facilitatorTotals,
   });
 
   const ref = `escrow:${hold.id}:release`;
@@ -178,22 +187,49 @@ export async function releaseSellerOrderEscrow(
       note: `Escrow ${hold.id} to curator ${id}`,
       sourceRef: `${ref}:curator:${id}`,
     })),
+    ...Object.entries(split.facilitators).map(([itemId, amountPaise]) => ({
+      type: "revenue" as const,
+      category: "facilitator_commission_held",
+      amountPaise,
+      note: `Escrow ${hold.id}: gallery commission on ${itemId}, held until the certificate transfers`,
+      sourceRef: `${ref}:facilitator:${itemId}`,
+    })),
   ].filter((e) => e.amountPaise > 0);
   const ids = await writeLedger(client, entries, so.commission_policy_version_id, actor.id);
 
   // Every revenue row (ids[1..]) becomes an escrow_releases row; the expense row (ids[0]) is the hold closing.
   const recipients = entries.slice(1).map((e, i) => ({
-    to: e.category === "escrow_release_platform" ? "platform" : e.category === "escrow_release_artist" ? so.seller_id : e.sourceRef.split(":curator:")[1],
+    to:
+      e.category === "escrow_release_platform"
+        ? "platform"
+        : e.category === "escrow_release_artist"
+          ? so.seller_id
+          : e.category === "facilitator_commission_held"
+            ? "facilitator_hold"
+            : e.sourceRef.split(":curator:")[1],
     amountPaise: e.amountPaise,
     ledgerId: ids[i + 1],
     kind: e.category,
+    itemId: e.category === "facilitator_commission_held" ? e.sourceRef.split(":facilitator:")[1] : null,
   }));
+  const facById = new Map(facItems.map((f) => [f.id, f]));
   for (const r of recipients) {
     const releaseId = newId("escr");
     await client.query(
       `insert into escrow_releases (id, escrow_hold_id, ledger_id, amount_paise, released_to) values ($1, $2, $3, $4, $5)`,
       [releaseId, hold.id, r.ledgerId, r.amountPaise, r.to]
     );
+    if (r.kind === "facilitator_commission_held") {
+      // No payout yet: settle.ts pays it once `transfer:<order item>` confirms, or Finance resolves it.
+      const f = facById.get(r.itemId!)!;
+      await client.query(
+        `insert into facilitator_commissions (id, order_item_id, seller_order_id, consignment_id, facilitator_user_id, seller_id, amount_paise, commission_policy_version_id)
+         values ($1, $2, $3, $4, $5, $6, $7, $8)
+         on conflict (order_item_id) do nothing`,
+        [newId("fcom"), f.id, sellerOrderId, f.consignment_id, f.facilitator_user_id, so.seller_id, r.amountPaise, so.commission_policy_version_id]
+      );
+      continue;
+    }
     if (r.kind !== "escrow_release_platform") {
       await client.query(
         `insert into payouts (id, seller_order_id, payee_user_id, payee_kind, amount_paise)

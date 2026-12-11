@@ -69,7 +69,9 @@ export async function enqueueSaleChainWrites(client: PoolClient, sellerOrderId: 
     id: string; artwork_id: string; seller_id: string; title_snapshot: string;
     unit_price_paise: number; platform_fee_paise: number; curator_fee_paise: number;
   }>(
-    `select id, artwork_id, seller_id, title_snapshot, unit_price_paise, platform_fee_paise, curator_fee_paise
+    // §A15: the settlement's curator slot carries the gallery's commission too (it is held off chain until the transfer confirms).
+    `select id, artwork_id, seller_id, title_snapshot, unit_price_paise, platform_fee_paise,
+            curator_fee_paise + facilitator_fee_paise as curator_fee_paise
      from order_items where seller_order_id = $1 and artwork_id is not null order by id`,
     [sellerOrderId],
   );

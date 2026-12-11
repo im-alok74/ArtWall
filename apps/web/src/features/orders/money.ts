@@ -1,5 +1,5 @@
 import { computeEscrowSplit, type CommissionSplitBps } from "@/features/escrow/split";
-import { assertPaise } from "@/features/physical-wall/money";
+import { applyBp, assertPaise } from "@/features/physical-wall/money";
 
 /**
  * Checkout money math. Pure: integer paise in, integer paise out, no I/O.
@@ -18,11 +18,20 @@ export interface CartLine {
   unitPricePaise: number;
   /** Set when the work was added from a curator's collection: that curator earns the curator share. */
   curatorUserId: string | null;
+  /**
+   * §A15: the gallery recorded as facilitator from the work's active
+   * consignment (never from the path the buyer took), with the rate the artist
+   * confirmed. A consigned work's gallery replaces the curator-collection
+   * share, so the artist never pays two commissions on one sale.
+   */
+  facilitator?: { userId: string; consignmentId: string; bps: number } | null;
 }
 
 export interface PricedLine extends CartLine {
   platformFeePaise: number;
   curatorFeePaise: number;
+  /** Held at escrow release and paid only once the certificate transfers (§A15). */
+  facilitatorFeePaise: number;
   sellerNetPaise: number;
 }
 
@@ -34,18 +43,25 @@ export interface SellerGroup {
   totalPaise: number;
   platformFeePaise: number;
   curatorFeePaise: number;
+  facilitatorFeePaise: number;
   sellerNetPaise: number;
 }
 
 export function priceLine(line: CartLine, split: CommissionSplitBps): PricedLine {
   assertPaise(line.unitPricePaise);
   if (line.unitPricePaise <= 0) throw new RangeError("A line must have a positive price.");
-  const { platformPaise, artistPaise, curatorVenuePaise } = computeEscrowSplit(
-    line.unitPricePaise,
-    split,
-    Boolean(line.curatorUserId)
-  );
-  return { ...line, platformFeePaise: platformPaise, curatorFeePaise: curatorVenuePaise, sellerNetPaise: artistPaise };
+  const facilitator = line.facilitator ?? null;
+  // A consigned work: the gallery is the facilitator, and no curator-collection share applies.
+  const curatorUserId = facilitator ? null : line.curatorUserId;
+  const { platformPaise, artistPaise, curatorVenuePaise } = computeEscrowSplit(line.unitPricePaise, split, Boolean(curatorUserId));
+  let facilitatorFeePaise = 0;
+  if (facilitator) {
+    if (!Number.isInteger(facilitator.bps) || facilitator.bps <= 0 || facilitator.bps > 10_000) throw new RangeError("A facilitator rate must be 1 to 10000 bps.");
+    facilitatorFeePaise = applyBp(line.unitPricePaise, facilitator.bps);
+  }
+  const sellerNetPaise = artistPaise - facilitatorFeePaise;
+  if (sellerNetPaise < 0) throw new RangeError("Fees exceed the price.");
+  return { ...line, curatorUserId, platformFeePaise: platformPaise, curatorFeePaise: curatorVenuePaise, facilitatorFeePaise, sellerNetPaise };
 }
 
 /** One sub-order per seller; shipping is charged once per seller (one parcel run), not per work. */
@@ -67,6 +83,7 @@ export function groupBySeller(lines: CartLine[], split: CommissionSplitBps, ship
       totalPaise: subtotalPaise + shippingPerSellerPaise,
       platformFeePaise: sum((l) => l.platformFeePaise),
       curatorFeePaise: sum((l) => l.curatorFeePaise),
+      facilitatorFeePaise: sum((l) => l.facilitatorFeePaise),
       sellerNetPaise: sum((l) => l.sellerNetPaise),
     };
   });
@@ -95,11 +112,15 @@ export interface ReleaseInput {
   platformTotalPaise: number;
   /** Snapshot curator fees by curator user id. */
   curatorTotals: Record<string, number>;
+  /** §A15: snapshot facilitator fees by order item id (each is held separately until its certificate transfers). */
+  facilitatorTotals?: Record<string, number>;
 }
 
 export interface ReleaseSplit {
   platformPaise: number;
   curators: Record<string, number>;
+  /** By order item id: the part set aside for the gallery, held until the transfer confirms. */
+  facilitators: Record<string, number>;
   /** Artist share: the exact remainder, including the pass-through shipping. */
   artistPaise: number;
 }
@@ -123,9 +144,16 @@ export function splitRelease(input: ReleaseInput): ReleaseSplit {
     curators[id] = share;
     curatorSum += share;
   }
-  const artistPaise = remainingPaise - platformPaise - curatorSum;
+  const facilitators: Record<string, number> = {};
+  let facilitatorSum = 0;
+  for (const [itemId, total] of Object.entries(input.facilitatorTotals ?? {})) {
+    const share = ratioRound(total, remainingPaise, holdPaise);
+    facilitators[itemId] = share;
+    facilitatorSum += share;
+  }
+  const artistPaise = remainingPaise - platformPaise - curatorSum - facilitatorSum;
   if (artistPaise < 0) throw new RangeError("Fees exceed what is held.");
-  return { platformPaise, curators, artistPaise };
+  return { platformPaise, curators, facilitators, artistPaise };
 }
 
 /** How much of a sub-order can still be refunded. */

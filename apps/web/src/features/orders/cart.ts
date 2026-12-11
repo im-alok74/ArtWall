@@ -1,5 +1,6 @@
 import "server-only";
 
+import { activeFacilitatorJoin, facilitatorFromRow } from "@/features/consignments/consignment";
 import { BLOCKED_SQL, classifyCartRow, EXHIBITION_LOCKED_SQL, ISSUE_MESSAGES, type CartIssue } from "@/features/orders/cart-rules";
 import { checkoutTotals, groupBySeller, type SellerGroup } from "@/features/orders/money";
 import { getMarketplaceSettings, getOpenCommissionSplit } from "@/features/orders/settings";
@@ -20,6 +21,9 @@ interface RawCartRow {
   seller_published: boolean | null;
   price: number | null;
   held_by: string | null;
+  consignment_id: string | null;
+  gallery_user_id: string | null;
+  commission_bps: number | null;
 }
 
 export interface CartLineView {
@@ -30,6 +34,8 @@ export interface CartLineView {
   sellerName: string | null;
   pricePaise: number | null;
   curatorUserId: string | null;
+  /** §A15: the consigning gallery, priced into the split the same way checkout does. */
+  facilitator: ReturnType<typeof facilitatorFromRow>;
   /** Why this line cannot be bought right now, if it can't. */
   issue: CartIssue | null;
   issueMessage: string | null;
@@ -68,10 +74,12 @@ export async function loadCart(buyerId: string, onlyArtworkId: string | null = n
     `select c.artwork_id, c.curator_user_id, a.title, a."imageUrl" as image, a."userId" as seller_id,
             p."displayName" as seller_name, a.status, a."isPublic" as is_public, p.published as seller_published, a.price_paise as price,
             ${EXHIBITION_LOCKED_SQL} as exhibition_locked, ${BLOCKED_SQL} as blocked,
-            ${ownHoldSql("c.artwork_id")} as held_by
+            ${ownHoldSql("c.artwork_id")} as held_by,
+            fac.consignment_id, fac.gallery_user_id, fac.commission_bps
      from cart_items c
      left join artworks a on a.id = c.artwork_id
      left join artist_profiles p on p."userId" = a."userId"
+     ${activeFacilitatorJoin("$1")}
      where c.user_id = $1 and ($2::text is null or c.artwork_id = $2)
      order by c.added_at`,
     [buyerId, onlyArtworkId]
@@ -94,6 +102,7 @@ export async function loadCart(buyerId: string, onlyArtworkId: string | null = n
       sellerName: r.seller_name,
       pricePaise: r.price,
       curatorUserId: r.curator_user_id,
+      facilitator: facilitatorFromRow(r),
       issue,
       issueMessage: issue === "reserved" && r.held_by ? OWN_HOLD_MESSAGE : issue ? ISSUE_MESSAGES[issue] : null,
       heldByOrder: issue === "reserved" ? r.held_by : null,
@@ -107,7 +116,7 @@ export async function loadCart(buyerId: string, onlyArtworkId: string | null = n
     const policy = await getOpenCommissionSplit().catch(() => null);
     if (policy) {
       groups = groupBySeller(
-        buyable.map((l) => ({ artworkId: l.artworkId, sellerId: l.sellerId!, unitPricePaise: l.pricePaise!, curatorUserId: l.curatorUserId })),
+        buyable.map((l) => ({ artworkId: l.artworkId, sellerId: l.sellerId!, unitPricePaise: l.pricePaise!, curatorUserId: l.curatorUserId, facilitator: l.facilitator })),
         policy.split,
         settings.flatShippingPaise
       );

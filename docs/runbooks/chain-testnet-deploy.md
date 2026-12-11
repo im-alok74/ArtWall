@@ -277,6 +277,16 @@ Moving a tag to another artwork also ends `dead` (`TagAlreadyBound`) and now ale
 moves on chain; if it really belongs to the second artwork, that artwork needs a new chip. Tags
 bound before the outbox was switched on are not back-filled.
 
+### Gallery commission (§A15, migration 0113)
+
+A sale of a consigned work holds the gallery's commission at escrow release. Check it on the
+Finance Admin console > **Gallery commissions**. With the buyer's wallet linked, the release
+queues `transfer:<order item>`; once that row is `confirmed`, the next daily run of
+`/api/cron/refunds` pays the gallery (a `gallery` payout) and the row leaves the list. A buyer with
+no wallet, or chain writes switched off, leaves it held: a Finance Admin pays the gallery or
+returns it to the artist, with a reason. If a transfer confirms after the gallery's payout for that
+order was already paid, the admins get "Gallery commission needs a manual payout".
+
 ## 8. Stop / roll back
 
 | Situation | Action |
