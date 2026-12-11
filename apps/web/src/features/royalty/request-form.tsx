@@ -49,7 +49,7 @@ export function RoyaltyRequestForm({ artworkId, maxBps }: { artworkId?: string; 
         <input name="royaltyBps" type="number" min={0} max={maxBps} step={1} required className="studio-input" />
       </label>
       <label className="grid gap-1 text-sm">
-        Receiving wallet (optional; a new wallet needs an admin's approval)
+        Receiving wallet (optional; a new wallet needs an admin&apos;s approval)
         <input name="receiverAddress" placeholder="0x…" className="studio-input font-mono" autoComplete="off" />
       </label>
       <label className="grid gap-1 text-sm">
