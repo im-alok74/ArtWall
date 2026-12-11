@@ -10,6 +10,7 @@ import {
   endExhibition,
   publishExhibition,
 } from "@/features/exhibitions/actions";
+import { submitExhibitionForReview, withdrawExhibition } from "@/features/exhibitions/review";
 import type { Decision } from "@/features/policy/engine";
 import { REASON_COPY } from "@/features/policy/reason-codes";
 
@@ -196,6 +197,27 @@ export function ExhibitionControls({
           }
         >
           {pending ? "Working…" : "Publish"}
+        </button>
+      )}
+      {(status === "draft" || status === "changes_requested") && (
+        <button
+          type="button"
+          className="border-studio-border text-studio-ink self-start rounded-xl border px-3 py-2 text-sm font-semibold disabled:opacity-60"
+          disabled={pending || notEligible.length > 0}
+          title="A venue show goes to ArtWall's curators, who place it on a wall slot."
+          onClick={() => run(() => submitExhibitionForReview(exhibitionId), "Could not submit.")}
+        >
+          {pending ? "Working…" : status === "changes_requested" ? "Resubmit for review" : "Submit for venue review"}
+        </button>
+      )}
+      {status === "submitted" && (
+        <button
+          type="button"
+          className="text-studio-muted self-start text-xs underline underline-offset-4"
+          disabled={pending}
+          onClick={() => run(() => withdrawExhibition(exhibitionId), "Could not withdraw.")}
+        >
+          Withdraw submission
         </button>
       )}
       {(status === "published" || status === "paused") && (
