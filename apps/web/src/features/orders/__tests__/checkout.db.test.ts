@@ -460,6 +460,79 @@ describe("per-seller fulfilment, refunds, escrow release and payouts", () => {
     expect(await adminRefundOrder({ sellerOrderId: soA.id, reason: "late complaint" })).toMatchObject({ ok: false, error: expect.stringContaining("already been released") });
   });
 
+  async function releaseOneOrder(buyerWallet?: string) {
+    const { a, buyer, soA } = await paidTwoSellers();
+    if (buyerWallet) await q(`update "user" set wallet_address = $2 where id = $1`, [buyer.id, buyerWallet]); // a plain buyer, no artist profile
+    actAs(a.user);
+    await acceptOrder({ sellerOrderId: soA.id });
+    await markShipped({ sellerOrderId: soA.id, courier: "Delhivery", awb: "DL123456", trackingUrl: "" });
+    actAs(buyer);
+    expect((await confirmDelivery({ sellerOrderId: soA.id })).ok).toBe(true);
+    return { a, soA, buyer };
+  }
+  const outboxFor = (artworkId: string) =>
+    q<{ id: string; kind: string; status: string; idempotency_key: string; payload: Record<string, unknown> }>(
+      `select id, kind, status, idempotency_key, payload from chain_outbox
+       where payload->>'artworkId' = $1 or payload->>'artworkTokenId' = (select payload->>'tokenId' from chain_outbox where kind = 'artwork_register' and payload->>'artworkId' = $1)
+          or payload->>'tokenId' = (select payload->>'tokenId' from chain_outbox where kind = 'artwork_register' and payload->>'artworkId' = $1)
+       order by kind`,
+      [artworkId]
+    );
+
+  it("with CHAIN_OUTBOX_ENABLED the release queues the artwork registration and the settlement, consistently", async () => {
+    vi.stubEnv("CHAIN_OUTBOX_ENABLED", "true");
+    try {
+      const { a, soA } = await releaseOneOrder();
+      const rows = await outboxFor(a.art);
+      expect(rows.map((r) => r.kind)).toEqual(["artwork_register", "settlement"]);
+      expect(rows.every((r) => r.status === "pending")).toBe(true);
+
+      const [item] = await q<{ id: string; unit_price_paise: number }>(`select id, unit_price_paise from order_items where seller_order_id = $1 and artwork_id = $2`, [soA.id, a.art]);
+      const settlement = rows.find((r) => r.kind === "settlement")!.payload as { amountMinor: string; bps: Record<string, number>; saleType: string; artworkTokenId: string };
+      const register = rows.find((r) => r.kind === "artwork_register")!.payload as { tokenId: string };
+      expect(settlement.amountMinor).toBe(String(item.unit_price_paise)); // the on-chain amount is the real sale price
+      expect(Object.values(settlement.bps).reduce((x, y) => x + y, 0)).toBe(10_000);
+      expect(settlement.saleType).toBe("primary");
+      expect(settlement.artworkTokenId).toBe(register.tokenId); // the settlement points at the registered token
+
+      await q(`delete from chain_outbox where id = any($1::text[])`, [rows.map((r) => r.id)]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("a buyer with a linked wallet gets the artwork transferred; the artist owner is the default without one", async () => {
+    vi.stubEnv("CHAIN_OUTBOX_ENABLED", "true");
+    const wallet = "0x00000000000000000000000000000000000000d4";
+    try {
+      const { a, soA } = await releaseOneOrder(wallet);
+      const rows = await outboxFor(a.art);
+      expect(rows.map((r) => r.kind)).toEqual(["artwork_register", "ownership_transfer", "settlement"]);
+      const t = rows.find((r) => r.kind === "ownership_transfer")!;
+      const reg = rows.find((r) => r.kind === "artwork_register")!.payload as { tokenId: string };
+      expect(t.payload).toEqual({ tokenId: reg.tokenId, to: wallet });
+      const [item] = await q<{ id: string }>(`select id from order_items where seller_order_id = $1 and artwork_id = $2`, [soA.id, a.art]);
+      expect(t.idempotency_key).toBe(`transfer:${item.id}`);
+      await q(`delete from chain_outbox where id = any($1::text[])`, [rows.map((r) => r.id)]);
+
+      const none = await releaseOneOrder(); // buyer without a wallet
+      expect((await outboxFor(none.a.art)).map((r) => r.kind)).toEqual(["artwork_register", "settlement"]);
+      await q(`delete from chain_outbox where id = any($1::text[])`, [(await outboxFor(none.a.art)).map((r) => r.id)]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("with the flag off (the default) a release queues nothing", async () => {
+    vi.stubEnv("CHAIN_OUTBOX_ENABLED", "");
+    try {
+      const { a } = await releaseOneOrder();
+      expect(await outboxFor(a.art)).toHaveLength(0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("courier-confirmed delivery starts the dispute window; release waits for it, then the sweep releases", async () => {
     const { a, soA } = await paidTwoSellers();
     actAs(a.user);

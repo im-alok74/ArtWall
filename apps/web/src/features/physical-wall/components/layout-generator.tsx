@@ -79,7 +79,7 @@ export function LayoutGenerator({
       <form action={action} className="mt-5 flex flex-col gap-4">
         <input type="hidden" name="gridId" value={grid.id} />
 
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <Field label="Wall width (cm)" htmlFor="gen-width">
             <input
               id="gen-width"
@@ -121,7 +121,7 @@ export function LayoutGenerator({
           </Field>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field label="Size class" htmlFor="gen-size">
             <select
               id="gen-size"

@@ -130,7 +130,7 @@ export function ArtworkForm({ artwork }: { artwork?: EditableArtwork } = {}) {
         />
         <FieldError errors={fieldErrors} name="title" />
       </label>
-      <div className="grid gap-5 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
         <label className="text-studio-ink flex flex-col gap-2 text-sm font-medium">
           Year *
           {/* number, not free text: the action already coerces to int 1000-3000,
@@ -168,7 +168,7 @@ export function ArtworkForm({ artwork }: { artwork?: EditableArtwork } = {}) {
           <FieldError errors={fieldErrors} name="medium" />
         </label>
       </div>
-      <div className="grid gap-5 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
         <label className="text-studio-ink flex flex-col gap-2 text-sm font-medium">
           Dimensions (cm) *
           {/* Two numbers, one stored string: the action still receives the

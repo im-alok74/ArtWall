@@ -47,8 +47,18 @@ abstract contract ArtwallUpgradeable is Initializable, UUPSUpgradeable, AccessCo
     /// @dev implementation => unix time at which the upgrade becomes valid.
     mapping(address => uint256) public upgradeReadyAt;
 
+    /// @notice §118 write rate cap: max operator writes per UTC day for
+    ///         contracts that use `rateLimited`. 0 = unlimited (the default),
+    ///         so a leaked operator key is bounded once the admin sets it.
+    uint256 public dailyWriteCap;
+    /// @dev day index (timestamp / 1 days) => writes counted that day.
+    mapping(uint64 => uint256) public writesOnDay;
+
     event UpgradeScheduled(address indexed implementation, uint256 readyAt);
     event UpgradeCancelled(address indexed implementation);
+    event DailyWriteCapUpdated(uint256 cap);
+
+    error DailyWriteCapReached(uint256 cap);
 
     error NotAdmin();
     error NotPauser();
@@ -64,6 +74,22 @@ abstract contract ArtwallUpgradeable is Initializable, UUPSUpgradeable, AccessCo
     modifier onlyOperator() {
         if (!hasRole(OPERATOR_ROLE, msg.sender)) revert NotOperator();
         _;
+    }
+
+    modifier rateLimited() {
+        uint256 cap = dailyWriteCap;
+        if (cap != 0) {
+            uint64 day = uint64(block.timestamp / 1 days);
+            uint256 used = writesOnDay[day] + 1;
+            if (used > cap) revert DailyWriteCapReached(cap);
+            writesOnDay[day] = used;
+        }
+        _;
+    }
+
+    function setDailyWriteCap(uint256 cap) external onlyAdmin {
+        dailyWriteCap = cap;
+        emit DailyWriteCapUpdated(cap);
     }
 
     /// @custom:oz-upgrades-unsafe-allow constructor
@@ -123,5 +149,5 @@ abstract contract ArtwallUpgradeable is Initializable, UUPSUpgradeable, AccessCo
 
     /// @dev Reserved storage for future base-contract variables so adding one
     ///      never shifts a subclass's storage slots.
-    uint256[48] private __gap;
+    uint256[46] private __gap; // 48 - 2 slots used by dailyWriteCap / writesOnDay
 }

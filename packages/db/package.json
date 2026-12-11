@@ -10,6 +10,7 @@
   },
   "scripts": {
     "db:migrate": "node --env-file=../../apps/web/.env scripts/migrate.mjs",
+    "db:status": "node --env-file=../../apps/web/.env scripts/migrate.mjs --status",
     "db:migrations-check": "node --env-file=../../apps/web/.env scripts/migrations-check.mjs"
   },
   "dependencies": {

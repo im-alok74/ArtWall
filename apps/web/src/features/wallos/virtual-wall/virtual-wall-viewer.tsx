@@ -1,14 +1,29 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Component,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { Canvas, useThree } from "@react-three/fiber";
-import { AdaptiveDpr, OrbitControls, Sky, useProgress } from "@react-three/drei";
+import {
+  AdaptiveDpr,
+  OrbitControls,
+  Sky,
+  useProgress,
+} from "@react-three/drei";
 
 import { TunnelLoader } from "@/features/wallos/virtual-wall/tunnel-loader";
 
 import { FloorScene } from "@/features/wallos/virtual-wall/building-scene";
 import { FirstPersonControls } from "@/features/wallos/virtual-wall/first-person-controls";
-import { EYE_HEIGHT, FLOOR_HEIGHT } from "@/features/wallos/virtual-wall/layout";
+import {
+  EYE_HEIGHT,
+  FLOOR_HEIGHT,
+} from "@/features/wallos/virtual-wall/layout";
 import type { VirtualBuilding } from "@/features/wallos/virtual-wall/actions";
 import { VirtualWallFallback } from "@/features/wallos/virtual-wall/virtual-wall-fallback";
 import { SlotPanel } from "@/features/wallos/virtual-wall/slot-panel";
@@ -21,6 +36,31 @@ function supportsWebGL(): boolean {
     return !!(canvas.getContext("webgl2") || canvas.getContext("webgl"));
   } catch {
     return false;
+  }
+}
+
+/**
+ * Catches a 3D failure the probe cannot see: the throwaway canvas got a WebGL
+ * context, but the real Canvas then failed to create one (or lost it). Without
+ * this the error reaches the route's error screen; with it the visitor is moved
+ * to the 2D list, the same path a device with no WebGL gets.
+ */
+class CanvasBoundary extends Component<
+  { onFail: () => void; children: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch() {
+    this.props.onFail();
+  }
+
+  render() {
+    return this.state.failed ? null : this.props.children;
   }
 }
 
@@ -78,14 +118,21 @@ export function VirtualWallViewer({
   const [locked, setLocked] = useState(false);
   const [selected, setSelected] = useState<SelectedSlot | null>(null);
   const webglOk = useMemo(() => supportsWebGL(), []);
+  // Set when the Canvas itself fails after the probe passed (see CanvasBoundary).
+  const [canvasFailed, setCanvasFailed] = useState(false);
   const { entering, percent, skip } = useEntrySequence();
 
   const floor = building.floors[floorIndex];
+  const use3D = webglOk && !canvasFailed;
 
-  if (!webglOk || mode === "list" || !floor) {
+  if (!use3D || mode === "list" || !floor) {
     return (
       <div className="flex flex-col gap-3">
-        <ViewModes mode={webglOk ? mode : "list"} setMode={setMode} webglOk={webglOk} />
+        <ViewModes
+          mode={use3D ? mode : "list"}
+          setMode={setMode}
+          webglOk={use3D}
+        />
         <VirtualWallFallback building={building} canPlace={canPlace} />
       </div>
     );
@@ -96,68 +143,78 @@ export function VirtualWallViewer({
       <ViewModes mode={mode} setMode={setMode} webglOk={webglOk} />
 
       <div className="relative">
-        <div className="bg-band h-[70vh] min-h-[420px] w-full overflow-hidden rounded-lg">
-          <Canvas
-            camera={{
-              position: [0, floor.level * FLOOR_HEIGHT + EYE_HEIGHT, 0],
-              fov: 70,
-            }}
-            // Cap the pixel ratio: a 3x phone screen renders 9x the pixels for
-            // no visible gain and misses the 30fps target (Bible §15).
-            dpr={[1, 1.75]}
-            // Soft shadows from the one directional key light in FloorScene.
-            // PCFSoft at a 1024 map is the quality/cost point that still hits
-            // the 30fps mid-range-Android target (Bible §15).
-            shadows="soft"
-          >
-            {/* Procedural atmosphere, visible through the ceiling skylight.
+        <CanvasBoundary onFail={() => setCanvasFailed(true)}>
+          <div className="bg-band h-[70vh] min-h-[min(420px,calc(100dvh-6rem))] w-full overflow-hidden rounded-lg">
+            <Canvas
+              camera={{
+                position: [0, floor.level * FLOOR_HEIGHT + EYE_HEIGHT, 0],
+                fov: 70,
+              }}
+              // Cap the pixel ratio: a 3x phone screen renders 9x the pixels for
+              // no visible gain and misses the 30fps target (Bible §15).
+              dpr={[1, 1.75]}
+              // Soft shadows from the one directional key light in FloorScene.
+              // PCFSoft at a 1024 map is the quality/cost point that still hits
+              // the 30fps mid-range-Android target (Bible §15).
+              shadows="soft"
+            >
+              {/* Procedural atmosphere, visible through the ceiling skylight.
                 Deliberately `Sky` and not `Environment preset=…`: a preset
                 downloads an HDR from a third-party CDN, which is a network
                 dependency this page does not need and cannot control. */}
-            <Sky sunPosition={[6, 18, 4]} turbidity={6} rayleigh={1.2} />
-            {/* Drops the resolution if the device cannot keep up, rather than
+              <Sky sunPosition={[6, 18, 4]} turbidity={6} rayleigh={1.2} />
+              {/* Drops the resolution if the device cannot keep up, rather than
                 dropping frames. */}
-            <AdaptiveDpr pixelated />
-            <ambientLight intensity={0.35} />
-            <FloorScene
-              floor={floor}
-              selectableEmptySlots={canPlace}
-              onSelectSlot={(slotId, artworkId) => setSelected({ slotId, artworkId })}
-            />
-            {mode === "walk" ? (
-              <>
-                <FirstPersonControls
-                  floorLevel={floor.level}
-                  enabled
-                  onLockChange={setLocked}
-                  touch={touch}
-                  moveRef={moveRef}
-                />
-                {/* On touch there is no lock to wait for, and taps land where
+              <AdaptiveDpr pixelated />
+              <ambientLight intensity={0.35} />
+              <FloorScene
+                floor={floor}
+                selectableEmptySlots={canPlace}
+                onSelectSlot={(slotId, artworkId) =>
+                  setSelected({ slotId, artworkId })
+                }
+              />
+              {mode === "walk" ? (
+                <>
+                  <FirstPersonControls
+                    floorLevel={floor.level}
+                    enabled
+                    onLockChange={setLocked}
+                    touch={touch}
+                    moveRef={moveRef}
+                  />
+                  {/* On touch there is no lock to wait for, and taps land where
                     the visitor is looking — so the crosshair picker is what
                     makes artworks selectable at all while walking. */}
-                <CrosshairPicker
-                  active={touch || locked}
-                  onPick={(slotId, artworkId) => setSelected({ slotId, artworkId })}
+                  <CrosshairPicker
+                    active={touch || locked}
+                    onPick={(slotId, artworkId) =>
+                      setSelected({ slotId, artworkId })
+                    }
+                  />
+                </>
+              ) : (
+                <OrbitControls
+                  enablePan={false}
+                  target={[0, floor.level * FLOOR_HEIGHT + EYE_HEIGHT, -1]}
+                  minDistance={1}
+                  maxDistance={14}
+                  maxPolarAngle={Math.PI / 2}
                 />
-              </>
-            ) : (
-              <OrbitControls
-                enablePan={false}
-                target={[0, floor.level * FLOOR_HEIGHT + EYE_HEIGHT, -1]}
-                minDistance={1}
-                maxDistance={14}
-                maxPolarAngle={Math.PI / 2}
-              />
-            )}
-          </Canvas>
-        </div>
+              )}
+            </Canvas>
+          </div>
+        </CanvasBoundary>
 
         {/* The entry sequence sits over the live canvas rather than replacing
             it: the scene must be mounted for its textures to start loading at
             all, which is exactly what this is waiting on. */}
         {entering && (
-          <TunnelLoader percent={percent} onSkip={skip} label="Entering the gallery" />
+          <TunnelLoader
+            percent={percent}
+            onSkip={skip}
+            label="Entering the gallery"
+          />
         )}
 
         {/* HUD. Mirrors the one overlay pattern actually observed on the
@@ -182,7 +239,9 @@ export function VirtualWallViewer({
                 onClick={() => setFloorIndex(i)}
                 aria-current={i === floorIndex}
                 className={`rounded px-2 py-1 text-xs ${
-                  i === floorIndex ? "bg-white text-black" : "text-white hover:bg-white/20"
+                  i === floorIndex
+                    ? "bg-white text-black"
+                    : "text-white hover:bg-white/20"
                 }`}
               >
                 {f.name}
@@ -293,7 +352,14 @@ function CrosshairPicker({
       for (const hit of raycaster.intersectObjects(scene.children, true)) {
         // Walk up to the slot group: the hit is a frame or plate mesh, and the
         // slotId lives on the group wrapping it (building-scene.tsx).
-        for (let node = hit.object as { userData?: Record<string, unknown>; parent?: unknown } | null | undefined; node; node = node.parent as typeof node) {
+        for (
+          let node = hit.object as
+            | { userData?: Record<string, unknown>; parent?: unknown }
+            | null
+            | undefined;
+          node;
+          node = node.parent as typeof node
+        ) {
           const slotId = node.userData?.slotId;
           if (typeof slotId === "string") {
             onPick(slotId, (node.userData?.artworkId as string | null) ?? null);
@@ -311,7 +377,13 @@ function CrosshairPicker({
   return null;
 }
 
-function ControlsLegend({ locked, touch }: { locked: boolean; touch: boolean }) {
+function ControlsLegend({
+  locked,
+  touch,
+}: {
+  locked: boolean;
+  touch: boolean;
+}) {
   // Telling a phone visitor to press W or release the cursor is worse than
   // saying nothing: the keys do not exist and there is no cursor to release.
   const rows: [string, string][] = touch
@@ -369,7 +441,11 @@ function ViewModes({
     { id: "list", label: "List view" },
   ];
   return (
-    <div className="flex flex-wrap gap-2" role="group" aria-label="How to view the building">
+    <div
+      className="flex flex-wrap gap-2"
+      role="group"
+      aria-label="How to view the building"
+    >
       {options.map((o) => (
         <button
           key={o.id}
@@ -406,7 +482,11 @@ function ViewModes({
  * the canvas handles look-drag, and nesting the stick inside it would make
  * every joystick touch also spin the camera.
  */
-function WalkStick({ moveRef }: { moveRef: { current: { f: number; r: number } } }) {
+function WalkStick({
+  moveRef,
+}: {
+  moveRef: { current: { f: number; r: number } };
+}) {
   const [knob, setKnob] = useState({ x: 0, y: 0 });
   const base = useRef<HTMLDivElement | null>(null);
   const active = useRef<number | null>(null);
@@ -450,8 +530,10 @@ function WalkStick({ moveRef }: { moveRef: { current: { f: number; r: number } }
       onPointerCancel={release}
     >
       <div
-        className="absolute left-1/2 top-1/2 size-12 rounded-full bg-white/80 shadow"
-        style={{ transform: `translate(-50%,-50%) translate(${knob.x}px, ${knob.y}px)` }}
+        className="absolute top-1/2 left-1/2 size-12 rounded-full bg-white/80 shadow"
+        style={{
+          transform: `translate(-50%,-50%) translate(${knob.x}px, ${knob.y}px)`,
+        }}
       />
     </div>
   );

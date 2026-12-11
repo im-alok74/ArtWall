@@ -201,7 +201,7 @@ export function UploadForm({ onPublished }: UploadFormProps) {
         className="pointer-events-none absolute -left-[9999px] size-0 opacity-0"
       />
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <DropSlot
           label="Your artwork"
           hint="The piece itself. Photograph it straight on, in daylight if you can."
@@ -224,7 +224,7 @@ export function UploadForm({ onPublished }: UploadFormProps) {
         />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Field id={nameId} label="Your name">
           <input
             id={nameId}

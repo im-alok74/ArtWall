@@ -13,8 +13,9 @@ afterEach(() => {
 });
 
 describe("JOBS", () => {
-  it("covers the seven jobs vercel.json used to schedule plus the wishlist sweep", () => {
-    assert.equal(JOBS.length, 8);
+  it("covers the seven jobs vercel.json used to schedule, plus the wishlist sweep and the chain jobs", () => {
+    assert.equal(JOBS.length, 10);
+    assert.ok(JOBS.some((j) => j.name === "chain-outbox" && j.path === "/api/cron/chain-outbox"));
   });
 
   it("has a unique name and path per job", () => {

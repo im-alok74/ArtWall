@@ -2,6 +2,7 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { actAs } from "@/test/db-setup";
 import { makeArtwork, makeUser, purgeTestData, q, tid } from "@/test/fixtures";
+import { pool } from "@/lib/db/index";
 import { addArtworkToExhibition, createExhibition, publishExhibition } from "@/features/exhibitions/actions";
 import type { Result } from "@/features/physical-wall/action-state";
 
@@ -96,6 +97,76 @@ describe("exhibition publish policy gate (BE-3.03/3.04/3.05)", () => {
       { from_status: null, to_status: "draft" },
       { from_status: "draft", to_status: "published" },
     ]);
+  });
+});
+
+/** A published physical show holding one fully eligible work. */
+async function publishedShow() {
+  const owner = await makeUser();
+  await q(`update "user" set identity_verified = true where id = $1`, [owner.id]);
+  const first = await makeArtwork(owner.id);
+  await bindAndAnchor(first, owner.id);
+  actAs(owner);
+  const id = data(await createExhibition({ title: `betest ${tid("show")}`, ...complete }));
+  data(await addArtworkToExhibition(id, first));
+  data(await publishExhibition(id));
+  return { owner, id, first };
+}
+
+const members = async (id: string) =>
+  (await q<{ artwork_id: string }>(`select artwork_id from exhibition_artworks where exhibition_id = $1`, [id])).map(
+    (r) => r.artwork_id
+  );
+
+describe("adding to a published physical exhibition", () => {
+  it("refuses a work that does not clear the exhibition gate, and logs the decision", async () => {
+    const { owner, id, first } = await publishedShow();
+    const late = await makeArtwork(owner.id);
+
+    const err = errorOf(await addArtworkToExhibition(id, late));
+    expect(err).toMatch(/not eligible to exhibit/);
+    expect(err).toMatch(/PHYSICAL_BINDING_NOT_VERIFIED/);
+    expect(await members(id)).toEqual([first]);
+
+    const logged = await q<{ allowed: boolean }>(
+      `select allowed from policy_decisions where gate = 'canExhibit' and subject_id = $1`,
+      [late]
+    );
+    expect(logged).toEqual([{ allowed: false }]);
+  });
+
+  it("accepts an eligible work and marks it on display", async () => {
+    const { owner, id, first } = await publishedShow();
+    const late = await makeArtwork(owner.id);
+    await bindAndAnchor(late, owner.id);
+
+    data(await addArtworkToExhibition(id, late));
+    expect((await members(id)).sort()).toEqual([first, late].sort());
+    const [row] = await q<{ exhibition_status: string }>(`select exhibition_status from artworks where id = $1`, [late]);
+    expect(row.exhibition_status).toBe("on_display");
+  });
+
+  it("gates an add that overlaps the publish itself", async () => {
+    const owner = await makeUser();
+    const late = await makeArtwork(owner.id);
+    actAs(owner);
+    const id = data(await createExhibition({ title: `betest ${tid("show")}`, ...complete }));
+
+    // Stand in for a publish still in flight: row locked, new status uncommitted.
+    const client = await pool.connect();
+    let pending: Promise<Result>;
+    try {
+      await client.query("begin");
+      await client.query(`update exhibitions set status = 'published' where id = $1`, [id]);
+      pending = addArtworkToExhibition(id, late);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await client.query("commit");
+    } finally {
+      client.release();
+    }
+
+    expect(errorOf(await pending)).toMatch(/not eligible to exhibit/);
+    expect(await members(id)).toEqual([]);
   });
 });
 

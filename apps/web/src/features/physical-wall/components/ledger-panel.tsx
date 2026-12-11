@@ -69,7 +69,7 @@ export function LedgerPanel({
 
   return (
     <div className="flex flex-col gap-10">
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <Total label="Revenue" value={formatINR(summary.revenuePaise)} />
         <Total label="Expenses" value={formatINR(summary.expensePaise)} />
         <Total label="Net" value={formatINR(summary.netPaise)} emphasis />

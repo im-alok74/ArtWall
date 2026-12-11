@@ -148,7 +148,7 @@ export default async function StudioOverviewPage() {
       </section>
       )}
 
-      <section aria-label="Studio summary" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section aria-label="Studio summary" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StudioMetric
           label="Catalogue"
           value={`${artworks.length} ${artworks.length === 1 ? "work" : "works"}`}
@@ -206,7 +206,7 @@ export default async function StudioOverviewPage() {
             All collections
           </Link>
         </div>
-        <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <Link
             href="/studio/collections"
             className="studio-card hover:border-studio-accent flex min-h-[7rem] flex-col justify-between p-5 transition-colors"

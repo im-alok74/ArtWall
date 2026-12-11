@@ -119,7 +119,7 @@ export async function LandingPage() {
             01
           </ChapterNumeral>
         </div>
-        <div className="mt-10 grid gap-10 lg:grid-cols-[0.85fr_1.15fr] lg:gap-24">
+        <div className="mt-10 grid grid-cols-1 gap-10 lg:grid-cols-[0.85fr_1.15fr] lg:gap-24">
           <h2 className="font-heading text-section text-balance">
             The infrastructure behind a fairer art economy.
           </h2>
@@ -245,7 +245,7 @@ export async function LandingPage() {
           down keeps a monochrome page from reading as one endless sheet. */}
       <Band id="testimonials">
         <Eyebrow index="06">What our community says</Eyebrow>
-        <div className="mt-12 grid gap-6 md:grid-cols-3">
+        <div className="mt-12 grid grid-cols-1 gap-6 md:grid-cols-3">
           {testimonials.map((testimonial) => (
             <figure
               key={testimonial.attribution}
@@ -300,7 +300,7 @@ export async function LandingPage() {
             07
           </ChapterNumeral>
         </div>
-        <div className="mt-10 grid gap-14 lg:grid-cols-2 lg:gap-24">
+        <div className="mt-10 grid grid-cols-1 gap-14 lg:grid-cols-2 lg:gap-24">
           <div>
             <h2 className="font-heading text-section text-balance">
               This wall gets better with more voices on it.

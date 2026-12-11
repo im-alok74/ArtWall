@@ -1,7 +1,16 @@
 import { STATIC_SECURITY_HEADERS } from "@artwall/security";
 import type { NextConfig } from "next";
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
 
 const nextConfig: NextConfig = {
+  // The migration files this build expects, so the uptime cron can say which ones the database is missing.
+  env: {
+    EXPECTED_MIGRATIONS: readdirSync(join(__dirname, "../../packages/db/migrations"))
+      .filter((f) => f.endsWith(".sql"))
+      .sort()
+      .join(","),
+  },
   // Workspace packages ship TypeScript source (no build step).
   transpilePackages: ["@artwall/db", "@artwall/ratelimit", "@artwall/security"],
   // The certificate PDF reads its Noto fonts with fs at request time; tracing can't see that.
@@ -32,6 +41,8 @@ const nextConfig: NextConfig = {
       { source: "/team", destination: "/about/team", permanent: true },
       // The virtual-wall-tiles tool, moved to free /admin for the super admin.
       { source: "/admin", destination: "/admin/tiles", permanent: true },
+      // /explore is the Bible's name for discovery; the page lives at /discover.
+      { source: "/explore", destination: "/discover", permanent: true },
     ];
   },
   async headers() {

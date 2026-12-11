@@ -2,7 +2,8 @@
 
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
-import { eq, and, desc, sql } from "drizzle-orm";
+import { eq, and, desc, inArray, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 
 import { auth } from "@/lib/auth";
@@ -18,20 +19,25 @@ import {
   exhibitionTransitions,
   provenanceEvents,
 } from "@/lib/db/schema";
+import * as schema from "@/lib/db/schema";
 import { assertExhibitionTransition } from "@/features/exhibitions/lifecycle";
 import { limitRequest } from "@/lib/rate-limit";
 import {
   attempt,
+  inTransaction,
   parseInput,
   PreconditionError,
   readSafely,
   type Result,
 } from "@/features/physical-wall/actions/shared";
+import { enqueueNfcBindChainWrites } from "@/features/blockchain/sale-chain-enqueue";
 import { getKmsClient } from "@/lib/blockchain/kms";
-import { verifySunMessage } from "@/lib/blockchain/ntag424";
+import { normaliseNfcUid, verifySunMessage } from "@/lib/blockchain/ntag424";
 import { signQrToken, verifyQrToken } from "@/lib/blockchain/qr-signing";
+import { alertAdmins } from "@/features/physical-wall/notifications";
 
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+/** `db`, a drizzle transaction, or drizzle over a pg client inside `inTransaction`. */
+type Tx = Pick<typeof db, "select" | "update" | "insert">;
 
 async function getUserId() {
   const session = await auth.api.getSession({ headers: await headers() });
@@ -46,13 +52,12 @@ const createTagSchema = z
     tagUid: z.string({ error: "Enter the tag's UID." }).trim().min(4, "Enter the tag's UID.").max(128),
     artworkId: id.optional(),
   })
-  .refine(
-    // BC-3.09/3.10: an 'nfc' tag's UID is the chip's real hex UID (used to
-    // derive its KMS-diversified keys) — must be valid hex, unlike a 'qr'
-    // tag's free-text label.
-    (v) => v.tagType !== "nfc" || /^[0-9a-fA-F]+$/.test(v.tagUid),
-    { error: "An NFC tag's UID must be hex (e.g. its 7-byte chip UID)." },
-  );
+  // BC-3.09/3.10: an 'nfc' tag's UID is the chip's real UID (it derives the tag's KMS-diversified
+  // keys), stored in one spelling; a 'qr' tag's is a free-text label.
+  .transform((v) => (v.tagType === "nfc" ? { ...v, tagUid: normaliseNfcUid(v.tagUid) } : v))
+  .refine((v) => v.tagType !== "nfc" || /^[0-9a-f]{14}$/.test(v.tagUid), {
+    error: "An NFC tag's UID is 7 bytes: 14 hex characters (e.g. 04:A1:B2:C3:D4:E5:F6).",
+  });
 const scanSchema = z.object({
   // FE-3.20: a 'qr' tag's tagUid IS its signed Ed25519 token (qr-signing.ts:
   // base64url(JSON [version, tagId, artworkId, issuedAt]) + "." +
@@ -114,7 +119,11 @@ export async function createTag(raw: z.input<typeof createTagSchema>): Promise<R
         .where(and(eq(artworks.id, input.artworkId), eq(artworks.userId, userId)));
       if (!artwork) throw new PreconditionError("Artwork not found");
     }
-    const [taken] = await db.select({ id: artTags.id }).from(artTags).where(eq(artTags.tagUid, input.tagUid));
+    const [taken] = await db
+      .select({ id: artTags.id })
+      .from(artTags)
+      // lower(): NFC tags registered before UIDs were normalised may be stored in capitals.
+      .where(input.tagType === "nfc" ? sql`lower(${artTags.tagUid}) = ${input.tagUid}` : eq(artTags.tagUid, input.tagUid));
     if (taken) throw new PreconditionError("That tag UID is already registered.");
 
     const tagId = newId("tag");
@@ -135,21 +144,29 @@ export async function createTag(raw: z.input<typeof createTagSchema>): Promise<R
       tagUid = signQrToken(tagId, input.artworkId ?? "");
     }
 
-    await db.insert(artTags).values({
-      id: tagId,
-      tagType: input.tagType,
-      tagUid,
-      artworkId: input.artworkId ?? null,
-      boundBy: userId,
-      keyReference,
-      bindingStatus: input.artworkId ? "bound" : "provisioned",
-      // Same invariant as unbindTag: no artwork, no bound_at.
-      boundAt: input.artworkId ? new Date() : null,
+    const secondTag = await inTransaction(async (client) => {
+      await client.query(
+        // Same invariant as unbindTag: no artwork, no bound_at.
+        `insert into art_tags (id, tag_type, tag_uid, artwork_id, bound_by, key_reference, binding_status, bound_at)
+         values ($1, $2, $3, $4, $5, $6, $7, case when $4::text is null then null else now() end)`,
+        [tagId, input.tagType, tagUid, input.artworkId ?? null, userId, keyReference, input.artworkId ? "bound" : "provisioned"],
+      );
+      return input.tagType === "nfc" && input.artworkId ? enqueueNfcBindChainWrites(client, input.artworkId, tagUid) : null;
     });
+    if (secondTag && input.artworkId) await alertSecondNfcTag(input.artworkId, tagId, secondTag);
 
     revalidatePath("/studio/tags");
     return tagId;
   });
+}
+
+/** The contract holds one tag per artwork and cannot replace it yet, so the database and the chain now disagree. */
+function alertSecondNfcTag(artworkId: string, tagId: string, outboxKey: string) {
+  return alertAdmins(
+    `chain.nfc-second-tag:${outboxKey}`,
+    "A second NFC tag was bound to an artwork already tagged on chain",
+    `Artwork ${artworkId} is now bound to tag ${tagId} in the app, but the chain keeps its first tag. The new write will end up dead on the Chain writes page until the contract can replace a tag.`,
+  );
 }
 
 export async function bindTagToArtwork(tagId: string, artworkId: string): Promise<Result> {
@@ -172,19 +189,23 @@ export async function bindTagToArtwork(tagId: string, artworkId: string): Promis
       .where(and(eq(artworks.id, input.artworkId), eq(artworks.userId, userId)));
     if (!artwork) throw new PreconditionError("Artwork not found");
 
-    // Re-pointing a tag unbinds the work it held before: read it, move the tag and
-    // pause that work's live shows in one transaction.
-    const paused = await db.transaction(async (tx) => {
+    // Re-pointing a tag unbinds the work it held before: read it, move the tag, pause
+    // that work's live shows and queue the chain writes in one transaction.
+    const { paused, secondTag } = await inTransaction(async (client) => {
+      const tx = drizzle(client, { schema });
       const [before] = await tx.select({ artworkId: artTags.artworkId }).from(artTags).where(eq(artTags.id, input.tagId));
       await tx
         .update(artTags)
         .set({ artworkId: input.artworkId, boundAt: new Date(), bindingStatus: "bound" })
         .where(eq(artTags.id, input.tagId));
-      return before?.artworkId && before.artworkId !== input.artworkId
-        ? pauseIfUnbound(tx, before.artworkId, userId)
-        : [];
+      const paused =
+        before?.artworkId && before.artworkId !== input.artworkId ? await pauseIfUnbound(tx, before.artworkId, userId) : [];
+      // Only a physical chip goes on chain; a QR token can be copied.
+      const secondTag = tag.tagType === "nfc" ? await enqueueNfcBindChainWrites(client, input.artworkId, tag.tagUid) : null;
+      return { paused, secondTag };
     });
     revalidatePaused(paused);
+    if (secondTag) await alertSecondNfcTag(input.artworkId, input.tagId, secondTag);
 
     // BC-3.13: the binding event lands in append-only provenance — the same
     // table BC-3.08's on-chain anchoring and coa/actions.ts's mint-commitment
@@ -317,6 +338,7 @@ async function recordScan({ tagUid, piccData, cmac }: z.infer<typeof scanSchema>
   const [tag] = await db
     .select({
       id: artTags.id,
+      tagUid: artTags.tagUid,
       artworkId: artTags.artworkId,
       tagType: artTags.tagType,
       keyReference: artTags.keyReference,
@@ -324,7 +346,8 @@ async function recordScan({ tagUid, piccData, cmac }: z.infer<typeof scanSchema>
       bindingStatus: artTags.bindingStatus,
     })
     .from(artTags)
-    .where(eq(artTags.tagUid, tagUid));
+    // A chip may send its UID in capitals; NFC UIDs are stored normalised.
+    .where(inArray(artTags.tagUid, [tagUid, normaliseNfcUid(tagUid)]));
   if (!tag) return { status: "not_found" };
   if (tag.bindingStatus === "revoked") return { status: "not_found" };
 
@@ -337,8 +360,8 @@ async function recordScan({ tagUid, piccData, cmac }: z.infer<typeof scanSchema>
     if (!piccData || !cmac || !tag.keyReference) {
       return { status: "unverified", reason: "malformed" };
     }
-    const metaReadKey = await getKmsClient().deriveTagKey(tag.keyReference, Buffer.from(tagUid, "hex"), "meta");
-    const macReadKey = await getKmsClient().deriveTagKey(tag.keyReference, Buffer.from(tagUid, "hex"), "mac");
+    const metaReadKey = await getKmsClient().deriveTagKey(tag.keyReference, Buffer.from(tag.tagUid, "hex"), "meta");
+    const macReadKey = await getKmsClient().deriveTagKey(tag.keyReference, Buffer.from(tag.tagUid, "hex"), "mac");
     const verdict = verifySunMessage({
       metaReadKey,
       macReadKey,

@@ -51,6 +51,8 @@ export const user = pgTable("user", {
   onboardedAt: timestamp("onboardedAt", { withTimezone: true }),
   nomineeName: text("nomineeName"),
   nomineeContact: text("nomineeContact"),
+  /** Proven (signed challenge) wallet; where a sale hands the artwork on chain. Set only by /api/blockchain/wallet/link (0097). */
+  walletAddress: text("wallet_address"),
   createdAt: timestamp("createdAt").notNull().defaultNow(),
   updatedAt: timestamp("updatedAt").notNull().defaultNow(),
 });
@@ -983,8 +985,37 @@ export const provenanceEvents = pgTable("provenance_events", {
   label: text("label"),
   metadata: jsonb("metadata"),
   txHash: text("tx_hash"),
+  /** Set by the chain indexer (migration 0096); (txHash, logIndex) identifies one on-chain log. */
+  logIndex: integer("log_index"),
   occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Last block the chain indexer has fully processed (migration 0096). */
+export const chainIndexCursor = pgTable("chain_index_cursor", {
+  name: text("name").primaryKey(),
+  lastBlock: bigint("last_block", { mode: "number" }).notNull(),
+  lastHash: text("last_hash"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Transactional outbox for on-chain writes (migration 0090). */
+export const chainOutbox = pgTable("chain_outbox", {
+  id: text("id").primaryKey(),
+  idempotencyKey: text("idempotency_key").notNull().unique(),
+  kind: text("kind").notNull(),
+  payload: jsonb("payload").notNull(),
+  status: text("status").notNull().default("pending"),
+  attempts: integer("attempts").notNull().default(0),
+  nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+  claimedAt: timestamp("claimed_at", { withTimezone: true }),
+  txHash: text("tx_hash"),
+  blockNumber: bigint("block_number", { mode: "number" }),
+  lastError: text("last_error"),
+  submittedAt: timestamp("submitted_at", { withTimezone: true }),
+  confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const merkleRoots = pgTable("merkle_roots", {

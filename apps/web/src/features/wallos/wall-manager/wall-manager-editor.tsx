@@ -277,7 +277,7 @@ function WallCard({ wall }: { wall: ManagedWall }) {
         </p>
       </header>
 
-      <form action={action} className="mt-5 grid gap-5 sm:grid-cols-3">
+      <form action={action} className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-3">
         <input type="hidden" name="wallId" value={wall.id} />
         <Field label="Width (cm)" htmlFor={`w-${wall.id}`}>
           <input
@@ -347,7 +347,7 @@ function SlotRow({ slot }: { slot: ManagedWall["slots"][number] }) {
         </p>
       </div>
 
-      <form action={action} className="mt-4 grid gap-4 sm:grid-cols-4">
+      <form action={action} className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-4">
         <input type="hidden" name="slotId" value={slot.id} />
         <Field label="Price (₹)" htmlFor={`p-${slot.id}`}>
           <input

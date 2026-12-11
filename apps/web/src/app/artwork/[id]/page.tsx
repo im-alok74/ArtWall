@@ -211,8 +211,6 @@ export default async function ArtworkDetailPage({
             </p>
           )}
 
-          {escrowSplit && <EscrowSplitBreakdown split={escrowSplit} />}
-
           {/* Buy Now exists only when the work is really buyable; otherwise
               Inquire is the only call to action. */}
           {buy.buyable ? (
@@ -238,6 +236,10 @@ export default async function ArtworkDetailPage({
             />
             <AddToCollectionButton artworkId={artwork.id} />
           </div>
+
+          {/* After the actions, not before: on a phone the price breakdown used
+              to push Buy / Inquire below the first screen. */}
+          {escrowSplit && <EscrowSplitBreakdown split={escrowSplit} />}
 
           <div className="border-border mt-6 border-t pt-5">
             <SocialBar

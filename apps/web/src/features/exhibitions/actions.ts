@@ -105,12 +105,31 @@ export async function createExhibition(raw: z.input<typeof createSchema>): Promi
   });
 }
 
+/**
+ * BE-3.07: moves the artwork's exhibition domain (one of its four orthogonal
+ * status domains, 0047) to on_display. An illegal current state throws rather
+ * than silently writing an inconsistent value.
+ */
+async function markOnDisplay(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], artworkId: string) {
+  const [art] = await tx
+    .select({ exhibitionStatus: artworks.exhibitionStatus })
+    .from(artworks)
+    .where(eq(artworks.id, artworkId));
+  const current = (art?.exhibitionStatus ?? "not_exhibited") as ExhibitionStatus;
+  if (current === "on_display") return;
+  assertArtworkTransition("exhibition", current, "on_display");
+  await tx
+    .update(artworks)
+    .set({ exhibitionStatus: "on_display", updatedAt: new Date() })
+    .where(eq(artworks.id, artworkId));
+}
+
 export async function addArtworkToExhibition(exhibitionId: string, artworkId: string): Promise<Result> {
   return attempt("addArtworkToExhibition", async () => {
     const input = parseInput(z.object({ exhibitionId: id, artworkId: id }), { exhibitionId, artworkId });
     const userId = await getUserId();
     const [exh] = await db
-      .select({ id: exhibitions.id })
+      .select({ kind: exhibitions.kind })
       .from(exhibitions)
       .where(and(eq(exhibitions.id, input.exhibitionId), eq(exhibitions.userId, userId)));
     if (!exh) throw new PreconditionError("Exhibition not found");
@@ -124,10 +143,46 @@ export async function addArtworkToExhibition(exhibitionId: string, artworkId: st
     if (await isArtworkBlocked(input.artworkId)) throw new PreconditionError("This artwork is blocked and cannot be exhibited.");
     if (await isArtworkOptedOut(input.artworkId)) throw new PreconditionError("This artwork is set to not be exhibited. Turn exhibitions back on for it first.");
 
-    await db
-      .insert(exhibitionArtworks)
-      .values({ exhibitionId: input.exhibitionId, artworkId: input.artworkId, displayOrder: 0 })
-      .onConflictDoNothing();
+    // Read before the transaction, so it never waits on a second pool
+    // connection while holding the first.
+    const trust = exh.kind === "virtual" ? null : await loadTrustDimensions(input.artworkId);
+
+    const decision = await db.transaction(async (tx) => {
+      // The row lock makes this wait for a publish in progress, so the status
+      // read here is the one the new member lands in.
+      const [{ status }] = await tx
+        .select({ status: exhibitions.status })
+        .from(exhibitions)
+        .where(eq(exhibitions.id, input.exhibitionId))
+        .for("share");
+      // A draft is gated when it is published. Past that, a work joining a
+      // physical show has to clear the same gate here (BE-3.03/BE-3.04).
+      const gate = trust && status !== "draft" ? canExhibit({ trust, artworkBlocked: false }) : null;
+      if (gate && !gate.allow) return gate;
+
+      await tx
+        .insert(exhibitionArtworks)
+        .values({ exhibitionId: input.exhibitionId, artworkId: input.artworkId, displayOrder: 0 })
+        .onConflictDoNothing();
+      if (gate && status === "published") await markOnDisplay(tx, input.artworkId);
+      return gate;
+    });
+
+    if (decision) {
+      await logPolicyDecision({
+        gate: "canExhibit",
+        subjectType: "artwork",
+        subjectId: input.artworkId,
+        actorId: userId,
+        decision,
+        inputs: { trust, artworkBlocked: false },
+      });
+      if (!decision.allow) {
+        throw new PreconditionError(
+          `Artwork ${input.artworkId} is not eligible to exhibit: ${decision.reasons.join(", ")}.`
+        );
+      }
+    }
 
     expireCatalog();
     revalidatePath("/studio/exhibitions");
@@ -215,23 +270,8 @@ export async function publishExhibition(
           );
         }
 
-        // BE-3.07: the artwork's exhibition domain (one of its four
-        // orthogonal status domains, 0047) moves to on_display alongside the
-        // exhibition going live. An illegal current state (shouldn't occur,
-        // since nothing else writes this column yet) throws rather than
-        // silently writing an inconsistent value.
-        const [art] = await tx
-          .select({ exhibitionStatus: artworks.exhibitionStatus })
-          .from(artworks)
-          .where(eq(artworks.id, artworkId));
-        const current = (art?.exhibitionStatus ?? "not_exhibited") as ExhibitionStatus;
-        if (current !== "on_display") {
-          assertArtworkTransition("exhibition", current, "on_display");
-          await tx
-            .update(artworks)
-            .set({ exhibitionStatus: "on_display", updatedAt: new Date() })
-            .where(eq(artworks.id, artworkId));
-        }
+        // The exhibition domain moves alongside the exhibition going live.
+        await markOnDisplay(tx, artworkId);
       }
 
       // BE-3.08: server-enforced lifecycle transition + an audit entry. The

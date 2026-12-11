@@ -139,7 +139,7 @@ export function WallBrowser({
       ) : filtering ? (
         // Filtered: a grid, because the result set is the whole point and a
         // horizontal rail would hide half of it off the right edge.
-        <ul className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {results.map((work) => (
             <li key={work.artworkId}>
               <WorkCard work={work} scans={scansByArtwork[work.artworkId] ?? 0} />

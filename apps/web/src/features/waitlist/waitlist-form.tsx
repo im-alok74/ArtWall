@@ -145,7 +145,7 @@ export function WaitlistForm({ defaultName, accountEmail }: WaitlistFormProps) {
         </p>
       </div>
 
-      <div className="grid gap-5 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
         <div className="flex flex-col gap-2">
           <label
             htmlFor="practice"
@@ -186,7 +186,7 @@ export function WaitlistForm({ defaultName, accountEmail }: WaitlistFormProps) {
             Your place on the wall
           </legend>
 
-          <div className="grid gap-5 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
             <ImageDrop
               kind="artwork"
               label="Your artwork"

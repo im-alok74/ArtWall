@@ -219,6 +219,7 @@ function CancelSection({
           {isPaid && (
             <textarea
               name="reason"
+              aria-label="Reason for cancelling (optional)"
               placeholder="Why are you cancelling? (optional)"
               rows={2}
               className="border-hairline focus:border-ink rounded-md border bg-transparent px-3 py-2 text-sm outline-none"

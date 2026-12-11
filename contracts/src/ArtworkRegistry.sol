@@ -5,6 +5,7 @@ import {ArtwallUpgradeable} from "./ArtwallUpgradeable.sol";
 import {IERC2981} from "@openzeppelin/contracts/interfaces/IERC2981.sol";
 import {AccessControl} from "@openzeppelin/contracts/access/AccessControl.sol";
 import {IERC165} from "@openzeppelin/contracts/utils/introspection/IERC165.sol";
+import {MerkleVerifier} from "./MerkleVerifier.sol";
 
 /**
  * @title ArtworkRegistry
@@ -54,18 +55,53 @@ contract ArtworkRegistry is ArtwallUpgradeable, IERC2981 {
     mapping(bytes32 => uint256) public artworkByNfcTagHash;
     uint256 public totalRegistered;
 
+    // --- Phase 1 additions (appended; never reorder the slots above) ---
+    enum Status {
+        Active,
+        Frozen,
+        Retired
+    }
+
+    /// @dev A CoA (ArtwallCOA ERC-721) certificate bound to a registry id.
+    struct CoaLink {
+        address coa;
+        uint256 coaTokenId;
+    }
+
+    mapping(uint256 => Status) private _status;
+    /// @dev Versioned metadata commitments, oldest first; index 0 is the
+    ///      hash given at registration. Append-only (rule 29/30).
+    mapping(uint256 => bytes32[]) private _metadataHistory;
+    mapping(uint256 => CoaLink) private _coaLink;
+    /// @dev coa => coaTokenId => registry tokenId (0 = none). Keeps the
+    ///      registry<->COA mapping 1:1 in both directions (D-3).
+    mapping(address => mapping(uint256 => uint256)) private _registryIdOfCoa;
+    MerkleVerifier public merkleVerifier;
+
     event ArtworkRegistered(
         uint256 indexed tokenId, address indexed owner, bytes32 metadataHash, bytes32 nfcTagUidHash
     );
     event OwnershipTransferred(uint256 indexed tokenId, address indexed from, address indexed to);
     event RoyaltyUpdated(uint256 indexed tokenId, address receiver, uint96 bps);
     event NfcTagBound(uint256 indexed tokenId, bytes32 nfcTagUidHash);
+    event MetadataUpdated(uint256 indexed tokenId, uint256 version, bytes32 metadataHash);
+    event StatusUpdated(uint256 indexed tokenId, Status status);
+    event CoaLinked(uint256 indexed tokenId, address indexed coa, uint256 coaTokenId);
+    event MerkleVerifierUpdated(address indexed merkleVerifier);
 
     error ArtworkAlreadyExists(uint256 tokenId);
     error UnknownArtwork(uint256 tokenId);
     error RoyaltyAboveCap(uint96 bps);
     error TagAlreadyBound(bytes32 nfcTagUidHash);
+    error TagAlreadySet(uint256 tokenId, bytes32 existing);
     error ZeroAddress();
+    error ZeroTokenId();
+    error NotActive(uint256 tokenId, Status status);
+    error SameMetadata(uint256 tokenId);
+    error CoaAlreadyLinked(uint256 tokenId);
+    error CoaTokenAlreadyLinked(address coa, uint256 coaTokenId);
+    error MerkleVerifierNotSet();
+    error InvalidProof(bytes32 leaf);
 
     function initialize(address admin, address operator) external initializer {
         __ArtwallUpgradeable_init(admin, operator);
@@ -80,7 +116,41 @@ contract ArtworkRegistry is ArtwallUpgradeable, IERC2981 {
         bytes32 nfcTagUidHash,
         address royaltyReceiver,
         uint96 royaltyBps
-    ) external whenNotPaused onlyOperator {
+    ) external whenNotPaused onlyOperator rateLimited {
+        _register(tokenId, owner, metadataHash, nfcTagUidHash, royaltyReceiver, royaltyBps);
+    }
+
+    /// @notice Lazy-mint path: register only if the artwork commitment is
+    ///         included under the Merkle root anchored for `dayIndex`.
+    ///         leaf = keccak256(abi.encode(tokenId, owner, metadataHash, nfcTagUidHash)),
+    ///         so the application must build leaves in exactly this form.
+    function registerWithProof(
+        uint256 tokenId,
+        address owner,
+        bytes32 metadataHash,
+        bytes32 nfcTagUidHash,
+        address royaltyReceiver,
+        uint96 royaltyBps,
+        uint64 dayIndex,
+        bytes32[] calldata proof
+    ) external whenNotPaused onlyOperator rateLimited {
+        if (address(merkleVerifier) == address(0)) revert MerkleVerifierNotSet();
+        bytes32 leaf = keccak256(abi.encode(tokenId, owner, metadataHash, nfcTagUidHash));
+        if (!merkleVerifier.verifyForDay(dayIndex, proof, leaf)) revert InvalidProof(leaf);
+        _register(tokenId, owner, metadataHash, nfcTagUidHash, royaltyReceiver, royaltyBps);
+    }
+
+    function _register(
+        uint256 tokenId,
+        address owner,
+        bytes32 metadataHash,
+        bytes32 nfcTagUidHash,
+        address royaltyReceiver,
+        uint96 royaltyBps
+    ) private {
+        // tokenId 0 is the "unbound" sentinel in artworkByNfcTagHash, so it
+        // can never be a real artwork or a tag could be rebound.
+        if (tokenId == 0) revert ZeroTokenId();
         if (_artworks[tokenId].exists) revert ArtworkAlreadyExists(tokenId);
         if (owner == address(0)) revert ZeroAddress();
         if (royaltyBps > MAX_ROYALTY_BPS) revert RoyaltyAboveCap(royaltyBps);
@@ -99,6 +169,7 @@ contract ArtworkRegistry is ArtwallUpgradeable, IERC2981 {
             exists: true
         });
         _ownershipHistory[tokenId].push(OwnershipRecord({owner: owner, at: uint64(block.timestamp)}));
+        _metadataHistory[tokenId].push(metadataHash);
         totalRegistered++;
 
         emit ArtworkRegistered(tokenId, owner, metadataHash, nfcTagUidHash);
@@ -106,9 +177,10 @@ contract ArtworkRegistry is ArtwallUpgradeable, IERC2981 {
 
     /// @notice Append a new owner. The previous record stays — history is
     ///         never rewritten (rule 30).
-    function transferOwnership(uint256 tokenId, address to) external whenNotPaused onlyOperator {
+    function transferOwnership(uint256 tokenId, address to) external whenNotPaused onlyOperator rateLimited {
         Artwork storage a = _artworks[tokenId];
         if (!a.exists) revert UnknownArtwork(tokenId);
+        if (_status[tokenId] != Status.Active) revert NotActive(tokenId, _status[tokenId]);
         if (to == address(0)) revert ZeroAddress();
         address from = a.owner;
         a.owner = to;
@@ -123,7 +195,8 @@ contract ArtworkRegistry is ArtwallUpgradeable, IERC2981 {
         Artwork storage a = _artworks[tokenId];
         if (!a.exists) revert UnknownArtwork(tokenId);
         require(nfcTagUidHash != bytes32(0), "tag hash is zero");
-        require(a.nfcTagUidHash == bytes32(0), "tag already set");
+        // Carries the stored hash so a gateway resubmitting after a lost receipt can tell "already done" from "different tag".
+        if (a.nfcTagUidHash != bytes32(0)) revert TagAlreadySet(tokenId, a.nfcTagUidHash);
         if (artworkByNfcTagHash[nfcTagUidHash] != 0) revert TagAlreadyBound(nfcTagUidHash);
         a.nfcTagUidHash = nfcTagUidHash;
         artworkByNfcTagHash[nfcTagUidHash] = tokenId;
@@ -140,6 +213,61 @@ contract ArtworkRegistry is ArtwallUpgradeable, IERC2981 {
         a.royaltyReceiver = receiver;
         a.royaltyBps = bps;
         emit RoyaltyUpdated(tokenId, receiver, bps);
+    }
+
+    /// @notice Correct the off-chain record commitment. Admin-only and
+    ///         versioned: the old hash stays in `metadataHistory`.
+    function updateMetadata(uint256 tokenId, bytes32 metadataHash) external whenNotPaused onlyAdmin {
+        Artwork storage a = _artworks[tokenId];
+        if (!a.exists) revert UnknownArtwork(tokenId);
+        if (metadataHash == a.metadataHash) revert SameMetadata(tokenId);
+        a.metadataHash = metadataHash;
+        _metadataHistory[tokenId].push(metadataHash);
+        emit MetadataUpdated(tokenId, _metadataHistory[tokenId].length - 1, metadataHash);
+    }
+
+    /// @notice Freeze (dispute) or retire an artwork; frozen/retired work
+    ///         cannot change owner. Admin-only, reversible except by admin.
+    function setStatus(uint256 tokenId, Status status) external whenNotPaused onlyAdmin {
+        if (!_artworks[tokenId].exists) revert UnknownArtwork(tokenId);
+        _status[tokenId] = status;
+        emit StatusUpdated(tokenId, status);
+    }
+
+    /// @notice Bind an ArtwallCOA certificate to this registry id. One-shot
+    ///         and 1:1 in both directions, so the two can never disagree
+    ///         about which certificate belongs to which artwork (D-3).
+    function linkCoa(uint256 tokenId, address coa, uint256 coaTokenId) external whenNotPaused onlyOperator rateLimited {
+        if (!_artworks[tokenId].exists) revert UnknownArtwork(tokenId);
+        if (coa == address(0)) revert ZeroAddress();
+        if (_coaLink[tokenId].coa != address(0)) revert CoaAlreadyLinked(tokenId);
+        if (_registryIdOfCoa[coa][coaTokenId] != 0) revert CoaTokenAlreadyLinked(coa, coaTokenId);
+        _coaLink[tokenId] = CoaLink({coa: coa, coaTokenId: coaTokenId});
+        _registryIdOfCoa[coa][coaTokenId] = tokenId;
+        emit CoaLinked(tokenId, coa, coaTokenId);
+    }
+
+    function setMerkleVerifier(address verifier) external onlyAdmin {
+        if (verifier == address(0)) revert ZeroAddress();
+        merkleVerifier = MerkleVerifier(verifier);
+        emit MerkleVerifierUpdated(verifier);
+    }
+
+    function statusOf(uint256 tokenId) external view returns (Status) {
+        if (!_artworks[tokenId].exists) revert UnknownArtwork(tokenId);
+        return _status[tokenId];
+    }
+
+    function metadataHistory(uint256 tokenId) external view returns (bytes32[] memory) {
+        return _metadataHistory[tokenId];
+    }
+
+    function coaOf(uint256 tokenId) external view returns (CoaLink memory) {
+        return _coaLink[tokenId];
+    }
+
+    function registryIdOfCoa(address coa, uint256 coaTokenId) external view returns (uint256) {
+        return _registryIdOfCoa[coa][coaTokenId];
     }
 
     function getArtwork(uint256 tokenId) external view returns (Artwork memory) {

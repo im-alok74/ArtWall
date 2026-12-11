@@ -90,7 +90,7 @@ const ITEMS: {
     roles: ["super_admin"],
   },
   // The virtual wall's tile takedown console lives outside /physical-wall.
-  { href: "/admin", label: "Virtual wall tiles", icon: SquareX },
+  { href: "/admin/tiles", label: "Virtual wall tiles", icon: SquareX },
 ] as const;
 
 /**
@@ -146,7 +146,7 @@ export default async function PhysicalWallAdminLayout({
   ]);
 
   return (
-    <div className="mx-auto max-w-7xl px-5 pt-24 pb-24 sm:px-8 sm:pt-28">
+    <div className="mx-auto max-w-7xl px-5 pt-8 pb-24 sm:px-8 sm:pt-28">
       {/* Problem #11: no top bar existed in this shell at all — the nav
           rail was the only chrome. A minimal header row rather than a full
           app-bar component, since the bell is the only thing that needs
@@ -169,9 +169,10 @@ export default async function PhysicalWallAdminLayout({
               (src/app/layout.tsx hides SiteHeader/SiteFooter for every
               /physical-wall/admin route), so it has to be its own link
               rather than relying on a public nav that no longer renders here. */}
+          <div className="mb-6 grid grid-cols-2 gap-2 lg:grid-cols-1">
           <Link
             href="/physical-wall/admin/view-site"
-            className="border-hairline text-ink-muted hover:text-ink hover:border-hairline-strong mb-6 flex items-center gap-2 rounded-md border px-3 py-2 text-sm transition-colors"
+            className="border-hairline text-ink-muted hover:text-ink hover:border-hairline-strong flex min-h-11 items-center gap-2 rounded-md border px-3 py-2 text-sm transition-colors"
           >
             <ExternalLink className="size-3.5 shrink-0" aria-hidden />
             View site
@@ -184,6 +185,7 @@ export default async function PhysicalWallAdminLayout({
               box below, because that box is `hidden lg:block` and sign-out
               has to work on a phone too. */}
           <AdminSignOut />
+          </div>
 
           <p className="text-label text-ink-muted tracking-wider uppercase">
             Wall management

@@ -99,7 +99,7 @@ export function GridEditor({
         <FormStatus state={moveState} />
       </section>
 
-      <div className="grid gap-8 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-8 md:grid-cols-2">
         <section className="border-hairline rounded-md border p-5">
           <h2 className="font-heading text-card">Resize the wall</h2>
           <p className="text-ink-muted mt-2 text-xs leading-5">

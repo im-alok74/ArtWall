@@ -26,6 +26,10 @@ export default async function OrdersPage() {
         <Link href="/offers" className="underline">
           Your offers
         </Link>
+        {" · "}
+        <Link href="/orders/wallet" className="underline">
+          Your wallet
+        </Link>
       </p>
       {orders.length === 0 ? (
         <p className="text-ink-muted mt-6">No orders yet.</p>

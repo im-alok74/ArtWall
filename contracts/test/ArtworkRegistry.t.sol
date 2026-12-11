@@ -91,7 +91,7 @@ contract ArtworkRegistryTest is Test {
         assertEq(reg.getArtwork(1).nfcTagUidHash, TAG);
 
         vm.prank(operator);
-        vm.expectRevert("tag already set");
+        vm.expectRevert(abi.encodeWithSelector(ArtworkRegistry.TagAlreadySet.selector, 1, TAG));
         reg.bindNfcTag(1, keccak256("nfc-uid-2"));
     }
 

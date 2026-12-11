@@ -115,12 +115,19 @@ export function MarketplaceHero({ slides }: { slides: readonly HeroSlide[] }) {
                   setIndex(i);
                   setPaused(true);
                 }}
-                className={
-                  i === index
-                    ? "h-0.5 w-10 bg-white transition-all"
-                    : "h-0.5 w-6 bg-white/40 transition-all hover:bg-white/70"
-                }
-              />
+                // The visible bar stays 2px; the button around it is the 44px-tall
+                // tap area (a 2px-tall button is unusable by thumb).
+                className="group flex h-11 items-center"
+              >
+                <span
+                  aria-hidden
+                  className={
+                    i === index
+                      ? "block h-0.5 w-10 bg-white transition-all"
+                      : "block h-0.5 w-6 bg-white/40 transition-all group-hover:bg-white/70"
+                  }
+                />
+              </button>
             ))}
           </div>
         )}
