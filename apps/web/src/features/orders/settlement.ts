@@ -7,7 +7,8 @@ import { notifyOrderUser } from "@/features/orders/notify";
 import { processOrderRefund, queueOrphanRefundIn } from "@/features/orders/refunds";
 import { getMarketplaceSettings } from "@/features/orders/settings";
 import { recordOrderEvent, transitionSellerOrder } from "@/features/orders/transitions";
-import { inTransaction, newId } from "@/features/physical-wall/actions/shared";
+import { inTransaction, newId, PreconditionError } from "@/features/physical-wall/actions/shared";
+import { ledgerRangSpent, moveRang } from "@/features/rang/store";
 import { pool } from "@/lib/db/index";
 
 /**
@@ -34,6 +35,8 @@ export interface SettleInput {
   paymentId: string;
   amountPaise: number;
   currency: string;
+  /** 0115: 'rang' when the buyer paid the whole order from their Rang wallet. */
+  provider?: "razorpay" | "rang";
 }
 
 async function settleInTransaction(client: PoolClient, input: SettleInput): Promise<CheckoutSettleResult> {
@@ -87,9 +90,9 @@ async function settleInTransaction(client: PoolClient, input: SettleInput): Prom
     );
   } else {
     await client.query(
-      `insert into order_payments (id, order_id, provider_order_id, provider_payment_id, event_id, amount_paise, status, captured_at)
-       values ($1, $2, $3, $4, $5, $6, $7, now())`,
-      [newId("opay"), order.id, input.providerOrderId, input.paymentId, input.eventId, input.amountPaise, rowStatus]
+      `insert into order_payments (id, order_id, provider, provider_order_id, provider_payment_id, event_id, amount_paise, status, captured_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, now())`,
+      [newId("opay"), order.id, input.provider ?? "razorpay", input.providerOrderId, input.paymentId, input.eventId, input.amountPaise, rowStatus]
     );
   }
 
@@ -136,6 +139,39 @@ export async function settleCheckoutPayment(input: SettleInput): Promise<Checkou
   if (outcome.result === "refund-queued") await processOrderRefund(outcome.refundId);
   if (outcome.result === "settled") await notifyPaid(input);
   return outcome;
+}
+
+/** The payment id a Rang-paid order carries; refunds of it go back to the wallet, not to Razorpay. */
+export const rangPaymentId = (orderId: string) => `rang_${orderId}`;
+export const isRangPayment = (paymentId: string) => paymentId.startsWith("rang_");
+
+/**
+ * 0115: the buyer pays the whole order from their Rang wallet (1 Rang = ₹1). The
+ * Rang leaves the wallet and the order is settled exactly as a captured Razorpay
+ * payment would settle it, in one transaction: if the order cannot be confirmed,
+ * nothing is taken. The caller is the buyer's own checkout action.
+ */
+export async function settleRangPayment(orderId: string, buyerId: string): Promise<void> {
+  const input: SettleInput = { orderId, providerOrderId: null, eventId: null, paymentId: rangPaymentId(orderId), amountPaise: 0, currency: "INR", provider: "rang" };
+  await inTransaction(async (client) => {
+    const { rows } = await client.query<{ total_paise: number; buyer_id: string; status: string; order_number: string }>(
+      `select total_paise, buyer_id, status, order_number from orders where id = $1 for update`,
+      [orderId]
+    );
+    const o = rows[0];
+    if (!o || o.buyer_id !== buyerId) throw new PreconditionError("We couldn't find that order.");
+    if (o.status !== "pending_payment") throw new PreconditionError(`That order is ${o.status}.`);
+    input.amountPaise = Number(o.total_paise);
+    await moveRang(client, buyerId, -input.amountPaise, "spend", `order:${orderId}`, `Paid for order ${o.order_number}`);
+    await ledgerRangSpent(client, orderId, input.amountPaise);
+    const r = await settleInTransaction(client, input);
+    if (r.result !== "settled") {
+      throw new PreconditionError(
+        r.result === "refund-queued" ? `We couldn't confirm this order (${r.reason}). Nothing was taken from your Rang.` : "We couldn't confirm this order. Nothing was taken from your Rang."
+      );
+    }
+  });
+  await notifyPaid(input);
 }
 
 async function notifyPaid(input: SettleInput): Promise<void> {

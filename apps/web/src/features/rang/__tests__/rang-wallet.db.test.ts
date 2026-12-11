@@ -6,6 +6,10 @@ import { createPendingOrder } from "@/features/orders/checkout";
 import { captureSellerOrderEscrow, releaseSellerOrderEscrow } from "@/features/orders/escrow";
 import { inTransaction } from "@/features/physical-wall/actions/shared";
 import { payRangWithdrawal, rejectRangWithdrawal, requestRangWithdrawal } from "@/features/rang/actions";
+import { addToCart } from "@/features/orders/actions/cart";
+import { placeCheckout } from "@/features/orders/actions/checkout";
+import { declineOrder } from "@/features/orders/actions/orders";
+import { processOpenOrderRefunds } from "@/features/orders/refunds";
 import { walletFor } from "@/features/rang/data";
 
 /** 0115 against a real database: earnings arrive as Rang (1 Rang = ₹1) and can be withdrawn to a bank. */
@@ -103,6 +107,44 @@ describe("Rang wallet (0115)", () => {
     expect(w.entries.map((e) => e.kind).sort()).toEqual(["earning", "withdrawal", "withdrawal", "withdrawal_reversed"]);
     expect(await ledgerNet(`rang:withdrawal:${second.data.id}:%`)).toBe(0);
     expect(await q(`select 1 from pw_audit_log where action = 'rang.withdrawal_paid' and subject_id = $1`, [second.data.id])).toHaveLength(1);
+  });
+
+  it("an earner pays a whole order with Rang; a short wallet is refused before any order; a refund goes back to the wallet", async () => {
+    const { artist: earner, owedPaise } = await soldAndReleased(); // 1,200 Rang
+    const seller = await makeUser();
+    await makeProfile(seller.id, { published: true });
+    const small = await makeArtwork(seller.id, { pricePaise: 50_000 });
+    const big = await makeArtwork(seller.id, { pricePaise: 500_000 });
+    actAs(earner);
+    expect((await addToCart({ artworkId: small })).ok).toBe(true);
+    expect((await addToCart({ artworkId: big })).ok).toBe(true);
+
+    expect(await placeCheckout({ address, idempotencyKey: tid("key"), onlyArtworkId: big, payWith: "rang" })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("Pay by card instead"),
+    });
+    expect(await q(`select 1 from orders where buyer_id = $1`, [earner.id])).toHaveLength(0); // nothing held
+
+    const paid = await placeCheckout({ address, idempotencyKey: tid("key"), onlyArtworkId: small, payWith: "rang" });
+    if (!paid.ok) throw new Error(paid.error);
+    expect(paid.data.status).toBe("paid");
+    const total = 50_000 + 25_000;
+    expect((await walletFor(earner.id)).balancePaise).toBe(owedPaise - total);
+    expect(await q(`select status from orders where id = $1`, [paid.data.orderId])).toEqual([{ status: "paid" }]);
+    expect(await q(`select provider, amount_paise, status from order_payments where order_id = $1`, [paid.data.orderId])).toEqual([
+      { provider: "rang", amount_paise: total, status: "captured" },
+    ]);
+    expect(await q(`select status from artworks where id = $1`, [small])).toEqual([{ status: "sold" }]);
+    expect(await ledgerNet(`rang:order:${paid.data.orderId}:%`)).toBe(0);
+
+    // The artist declines: the refund goes back to the buyer's Rang wallet, not to Razorpay.
+    const [so] = await q<{ id: string }>(`select id from seller_orders where order_id = $1`, [paid.data.orderId]);
+    actAs(seller);
+    expect((await declineOrder({ sellerOrderId: so.id, reason: "frame cracked" })).ok).toBe(true);
+    await processOpenOrderRefunds();
+    expect((await walletFor(earner.id)).balancePaise).toBe(owedPaise);
+    expect(await q(`select status from order_refunds where seller_order_id = $1`, [so.id])).toEqual([{ status: "processed" }]);
+    expect(await q(`select status from seller_orders where id = $1`, [so.id])).toEqual([{ status: "refunded" }]);
   });
 
   it("the balance can never go below zero, even written straight to the table", async () => {

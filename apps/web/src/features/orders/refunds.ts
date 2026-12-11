@@ -6,9 +6,10 @@ import { refundFromEscrow } from "@/features/orders/escrow";
 import { notifyOrderUser } from "@/features/orders/notify";
 import { FUNDS_HELD_STATES, type TransitionActor } from "@/features/orders/state-machine";
 import { lockSellerOrder, recordOrderEvent, releaseArtworks, transitionSellerOrder } from "@/features/orders/transitions";
-import { newId, PreconditionError } from "@/features/physical-wall/actions/shared";
+import { inTransaction, newId, PreconditionError } from "@/features/physical-wall/actions/shared";
 import { alertAdmins } from "@/features/physical-wall/notifications";
 import { createRefund, findRefund } from "@/features/physical-wall/razorpay";
+import { ledgerRangRefunded, moveRang } from "@/features/rang/store";
 import { pool } from "@/lib/db/index";
 
 /**
@@ -131,6 +132,30 @@ export async function processOrderRefund(refundId: string): Promise<OrderRefundO
   );
   const row = claimed.rows[0];
   if (!row) return "skipped";
+
+  // 0115: an order paid with Rang is refunded to the buyer's Rang wallet, not through Razorpay.
+  if (row.payment_id.startsWith("rang_")) {
+    try {
+      await inTransaction(async (client) => {
+        const o = await client.query<{ buyer_id: string; order_number: string }>(`select buyer_id, order_number from orders where id = $1`, [row.order_id]);
+        const amount = Number(row.amount_paise);
+        if (await moveRang(client, o.rows[0].buyer_id, amount, "spend_refunded", `refund:${refundId}`, `Refund for order ${o.rows[0].order_number}`)) {
+          await ledgerRangRefunded(client, refundId, amount);
+        }
+      });
+      await markRefundProcessed(refundId, `rang_${refundId}`);
+      return "processed";
+    } catch (error) {
+      console.error(`[orders] Rang refund ${refundId} failed`, error);
+      await pool
+        .query(`update order_refunds set status = 'failed', last_error = $2, updated_at = now() where id = $1 and status = 'processing'`, [
+          refundId,
+          String(error instanceof Error ? error.message : error).slice(0, 1000),
+        ])
+        .catch(() => {});
+      return "failed";
+    }
+  }
 
   try {
     const refund =

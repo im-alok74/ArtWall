@@ -9,6 +9,7 @@ import { CheckoutForm } from "@/features/orders/components/checkout-form";
 import { formatINR } from "@/features/physical-wall/money";
 import { loadTrustDimensionLevels } from "@/features/policy/trust";
 import { TrustPanel } from "@/features/policy/trust-panel";
+import { walletFor } from "@/features/rang/data";
 
 export const metadata: Metadata = { title: "Checkout", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
@@ -57,7 +58,7 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
   // "Buy now" checks out one line; the rest of the cart stays put.
   const only = typeof raw === "string" && raw ? raw : null;
   const buyer = await requireBuyerPage(only ? `/checkout?only=${encodeURIComponent(only)}` : "/checkout");
-  const cart = await loadCart(buyer.id, only);
+  const [cart, wallet] = await Promise.all([loadCart(buyer.id, only), walletFor(buyer.id)]);
   if (cart.lines.length === 0 || cart.hasIssues || cart.overLimit) redirect("/cart");
 
   return (
@@ -95,7 +96,13 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
       {cart.lines.map((l) => (
         <LineTrust key={l.artworkId} artworkId={l.artworkId} title={l.title} />
       ))}
-      <CheckoutForm prefillName={buyer.name} prefillEmail={buyer.email} onlyArtworkId={only} />
+      <CheckoutForm
+        prefillName={buyer.name}
+        prefillEmail={buyer.email}
+        onlyArtworkId={only}
+        rangBalancePaise={wallet.balancePaise}
+        totalPaise={cart.totals.totalPaise}
+      />
     </div>
   );
 }

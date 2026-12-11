@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
+import { formatRang } from "@/features/rang/rang";
+
 import {
   cancelCheckout,
   getCheckoutStatus,
@@ -131,9 +133,14 @@ export function CheckoutForm({
   prefillEmail,
   onlyArtworkId = null,
   offerId = null,
+  rangBalancePaise = 0,
+  totalPaise = 0,
 }: {
   prefillName: string;
   prefillEmail: string;
+  /** 0115: the buyer's Rang balance; when it covers the total they can pay with Rang (1 Rang = ₹1). */
+  rangBalancePaise?: number;
+  totalPaise?: number;
   onlyArtworkId?: string | null;
   /** Pay for an accepted offer; the server takes the price from the offer. */
   offerId?: string | null;
@@ -143,7 +150,9 @@ export function CheckoutForm({
   const idempotencyKey = useRef(crypto.randomUUID());
   const [openOrderId, setOpenOrderId] = useState<string | null>(null);
 
-  async function pay(form: HTMLFormElement) {
+  const canPayWithRang = !offerId && totalPaise > 0 && rangBalancePaise >= totalPaise;
+
+  async function pay(form: HTMLFormElement, payWith: "razorpay" | "rang" = "razorpay") {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
     const f = new FormData(form);
@@ -151,7 +160,7 @@ export function CheckoutForm({
     setPhase({ kind: "busy", message: "Creating your order…" });
     let created = false;
     try {
-      const started = await placeCheckout({ address, idempotencyKey: idempotencyKey.current, onlyArtworkId, offerId });
+      const started = await placeCheckout({ address, idempotencyKey: idempotencyKey.current, onlyArtworkId, offerId, payWith });
       if (!started.ok) {
         setPhase({ kind: "retry", message: started.error });
         idempotencyKey.current = crypto.randomUUID(); // a failed attempt must not pin the next one to it
@@ -159,6 +168,7 @@ export function CheckoutForm({
         return;
       }
       created = true;
+      if (started.data.status === "paid") return router.push(`/orders/${started.data.orderNumber}`);
       setOpenOrderId(started.data.orderId);
       await collect(started.data, { name: prefillName, email: prefillEmail, contact: address.phone });
     } catch (error) {
@@ -211,6 +221,20 @@ export function CheckoutForm({
         <button type="submit" disabled={locked} aria-busy={locked} className="studio-button" data-testid="pay-button">
           {phase.kind === "retry" ? "Try again · Pay now" : "Pay now"}
         </button>
+        {canPayWithRang && (
+          <button
+            type="button"
+            disabled={locked}
+            className="studio-button ml-3"
+            data-testid="pay-with-rang"
+            onClick={(e) => {
+              const form = e.currentTarget.form;
+              if (form && form.reportValidity()) void pay(form, "rang");
+            }}
+          >
+            Pay with Rang ({formatRang(totalPaise)})
+          </button>
+        )}
         {phase.kind === "retry" && openOrderId && (
           <button
             type="button"

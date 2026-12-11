@@ -13,6 +13,8 @@ import { newId, PreconditionError } from "@/features/physical-wall/actions/share
  * Ledger (pw_ledger, rows sum to zero, as everywhere else):
  *   earning  : -amount payout_owed      +amount rang_wallet
  *   paid out : -amount rang_wallet      +amount rang_withdrawal_paid
+ *   spent    : -amount rang_wallet      +amount rang_spent
+ *   refunded : -amount escrow_refund    +amount rang_wallet
  */
 
 export type RangKind = "earning" | "withdrawal" | "withdrawal_reversed" | "spend" | "spend_refunded";
@@ -100,4 +102,14 @@ export async function topUpRangPayout(client: PoolClient, payoutId: string, amou
 /** Ledger rows for a withdrawal Finance has paid to the bank. */
 export function ledgerWithdrawalPaid(client: PoolClient, withdrawalId: string, amountPaise: number, adminId: string) {
   return ledgerPair(client, "rang_wallet", "rang_withdrawal_paid", amountPaise, `rang:withdrawal:${withdrawalId}`, `Rang withdrawal ${withdrawalId} paid to bank`, adminId);
+}
+
+/** Ledger rows for Rang spent on an order (its escrow capture is written by the checkout settlement). */
+export function ledgerRangSpent(client: PoolClient, orderId: string, amountPaise: number) {
+  return ledgerPair(client, "rang_wallet", "rang_spent", amountPaise, `rang:order:${orderId}`, `Order ${orderId} paid with Rang`, null);
+}
+
+/** Ledger rows for a refund returned to the buyer's Rang wallet (escrow's own refund rows are written by refundFromEscrow). */
+export function ledgerRangRefunded(client: PoolClient, refundId: string, amountPaise: number) {
+  return ledgerPair(client, "escrow_refund", "rang_wallet", amountPaise, `rang:refund:${refundId}`, `Refund ${refundId} returned as Rang`, null);
 }
