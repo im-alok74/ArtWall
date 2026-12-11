@@ -1,4 +1,4 @@
-// Demo-only extra on top of seed-demo.mjs: the venue team (pnpm demo:up).
+// Demo-only extras on top of seed-demo.mjs: buying access and the venue team (pnpm demo:up).
 // seed-demo makes the Wall Manager and Wall Consultant accounts but cannot
 // grant them a venue, so /wall-manager would show "you manage no venues".
 // Idempotent; refuses a non-local database.
@@ -17,6 +17,14 @@ const grants = [
 ];
 
 try {
+  // seed-demo makes buyers, curators and venue owners with role 'visitor', which
+  // requireBuyer refuses ("This account cannot place orders"). A real sign-up
+  // gets the column default, 'artist', so give the demo accounts the same.
+  const fixed = await pool.query(
+    `update "user" set role = 'artist' where role = 'visitor' and email like '%@artwall.test'`
+  );
+  console.log(`demo accounts: ${fixed.rowCount} can now buy (role visitor -> artist)`);
+
   for (const g of grants) {
     const res = await pool.query(
       `insert into venue_role_assignments (id, user_id, venue_id, role)

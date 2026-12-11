@@ -207,6 +207,8 @@ come with them: 0101 (mint, `fix/mint-from-studio`) and 0102 (venue owner).
 |---|---|
 | `supabase start` fails | Docker running? Free memory, `pnpm demo:down`, retry. |
 | Sign-in says invalid credentials | Re-run `pnpm demo:up` (it rewrites `SEED-CREDENTIALS.md`). |
+| Sign-in says "Too many attempts" | The rate limiter, working. Wait the time it shows, or use another account; sign in once per role before presenting. |
+| Every page is 500 under `demo:dev` | Out of memory. Close apps, delete `apps/web/.next`, and use `pnpm demo:start`. |
 | Chain writes stay `pending` | `pnpm demo:start` (or `demo:dev`) must be running: it runs the jobs. Check `/physical-wall/admin/console/blockchain-admin/chain`. |
 | Mint fails with "wrong network" | Switch the wallet to chain 31337. |
 | Wallet says nonce too high after `demo:reset` | In the wallet, clear activity / reset the account. |
