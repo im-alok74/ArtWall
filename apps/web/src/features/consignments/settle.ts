@@ -4,6 +4,7 @@ import type { PoolClient } from "pg";
 
 import { enqueueFacilitatorSettlement } from "@/features/blockchain/sale-chain-enqueue";
 import { writeLedger } from "@/features/orders/escrow";
+import { creditOwedPayouts, topUpRangPayout } from "@/features/rang/store";
 import { inTransaction, newId } from "@/features/physical-wall/actions/shared";
 import { alertAdmins } from "@/features/physical-wall/notifications";
 import { pool } from "@/lib/db/index";
@@ -51,15 +52,24 @@ async function lockCommission(client: PoolClient, commissionId: string): Promise
 /**
  * Add to the payee's payout for this sub-order, or start one. One payout row
  * per (sub-order, kind, payee) (0067), so a second work from the same sub-order
- * adds to it while it is still owed. Once Finance has paid or held that row we
- * must not change it: returns false and writes nothing.
+ * adds to it while it is still owed, or tops it up if it was credited as Rang.
+ * Once Finance has paid (by bank) or held that row we must not change it:
+ * returns false and writes nothing.
  */
-async function addToPayout(client: PoolClient, sellerOrderId: string, kind: "gallery" | "artist_return", payeeUserId: string, amountPaise: number): Promise<boolean> {
-  const { rows } = await client.query<{ status: string }>(
-    `select status from payouts where seller_order_id = $1 and payee_kind = $2 and payee_user_id = $3 for update`,
+async function addToPayout(
+  client: PoolClient,
+  sellerOrderId: string,
+  kind: "gallery" | "artist_return",
+  payeeUserId: string,
+  amountPaise: number,
+  sourceRef: string
+): Promise<boolean> {
+  const { rows } = await client.query<{ id: string; status: string }>(
+    `select id, status from payouts where seller_order_id = $1 and payee_kind = $2 and payee_user_id = $3 for update`,
     [sellerOrderId, kind, payeeUserId]
   );
-  if (rows[0] && rows[0].status !== "owed") return false;
+  // 0115: already credited as Rang, so add to it and credit the difference.
+  if (rows[0] && rows[0].status !== "owed") return topUpRangPayout(client, rows[0].id, amountPaise, sourceRef);
   await client.query(
     `insert into payouts (id, seller_order_id, payee_user_id, payee_kind, amount_paise)
      values ($1, $2, $3, $4, $5)
@@ -79,7 +89,7 @@ async function resolve(
   const c = await lockCommission(client, commissionId);
   if (!c || c.status !== "held") return "not-held";
   const toGallery = outcome === "pay_gallery";
-  const ok = await addToPayout(client, c.seller_order_id, toGallery ? "gallery" : "artist_return", toGallery ? c.facilitator_user_id : c.seller_id, c.amount_paise);
+  const ok = await addToPayout(client, c.seller_order_id, toGallery ? "gallery" : "artist_return", toGallery ? c.facilitator_user_id : c.seller_id, c.amount_paise, `fcom:${c.id}`);
   if (!ok) return "payout-closed";
   const ref = `facilitator:${c.id}:${toGallery ? "paid" : "returned"}`;
   const why = via.kind === "transfer" ? "the certificate transfer confirmed on chain" : `Finance decided: ${via.note}`;
@@ -104,6 +114,8 @@ async function resolve(
       where id = $1`,
     [c.id, toGallery ? "paid" : "returned", via.kind, via.kind === "admin" ? via.actorId : null, via.kind === "admin" ? via.note : null]
   );
+  // 0115: credited to the payee's Rang wallet at once (when Rang payouts are on).
+  await creditOwedPayouts(client, c.seller_order_id, toGallery ? "gallery" : "artist_return");
   // Rule 29: only now does the chain record this sale's split, as it was actually paid.
   await enqueueFacilitatorSettlement(client, c.order_item_id, toGallery ? "paid" : "returned");
   return "done";
