@@ -33,7 +33,7 @@ afterAll(async () => {
   await purgeTestData();
 });
 
-async function installedBooking() {
+async function receivedBooking() {
   const artist = await makeUser("artist");
   const artworkId = await makeArtwork(artist.id);
   const [slot] = await makeSlots(1);
@@ -41,7 +41,8 @@ async function installedBooking() {
   const bk = await makeBooking(artist.id, [slot], { status: "paid" });
   bookingsMade.push(bk);
   await q(`update pw_booking_slots set artwork_id = $3 where booking_id = $1 and slot_id = $2`, [bk, slot, artworkId]);
-  await q(`update pw_slots set state = 'installed' where id = $1`, [slot]);
+  // Go-live verifies the checklist on a received work and moves it straight to live.
+  await q(`update pw_slots set state = 'received' where id = $1`, [slot]);
   await q(
     `insert into pw_agreements (id, booking_id, artist_id, terms_version, terms_hash, body, total_amount_paise, signed_name)
      values ($1, $2, $3, 'v1', 'h', 'b', 11800, 'T')`,
@@ -87,7 +88,7 @@ async function moveSlot(slot: string, to: string) {
 
 describe("go-live and the chain (§15, §119)", () => {
   it("an artwork that fails the exhibition gate cannot go live, and nothing is queued", async () => {
-    const { slot, bk, token, artworkId } = await installedBooking(); // artist not verified, no tag bound, nothing anchored
+    const { slot, bk, token, artworkId } = await receivedBooking(); // artist not verified, no tag bound, nothing anchored
     actAs(await makeUser("staff"));
     const f = new FormData();
     f.set("token", token);
@@ -97,7 +98,7 @@ describe("go-live and the chain (§15, §119)", () => {
     expect(r.status).toBe("error");
     expect((r as { message: string }).message).toMatch(/PHYSICAL_BINDING_NOT_VERIFIED/);
     expect((r as { message: string }).message).toMatch(/BLOCKCHAIN_NOT_ANCHORED/);
-    expect(await q(`select state from pw_slots where id = $1`, [slot])).toEqual([{ state: "installed" }]);
+    expect(await q(`select state from pw_slots where id = $1`, [slot])).toEqual([{ state: "received" }]);
     expect(await outboxFor(bk, slot)).toEqual([]);
     expect(await q(`select 1 from chain_outbox where payload->>'artworkId' = $1`, [artworkId])).toEqual([]);
     // The refusal is on the policy log.
@@ -105,7 +106,7 @@ describe("go-live and the chain (§15, §119)", () => {
   });
 
   it("ending a live slot ends that booking's exhibition, not a newer booking's", async () => {
-    const live = await installedBooking();
+    const live = await receivedBooking();
     await q(`update pw_slots set state = 'live' where id = $1`, [live.slot]);
     await onChain(live.bk, live.slot, live.artworkId, live.artist.id);
     // The next tenant has already paid for the same slot.
@@ -121,7 +122,7 @@ describe("go-live and the chain (§15, §119)", () => {
   });
 
   it("an end does not wait on a dead activation", async () => {
-    const live = await installedBooking();
+    const live = await receivedBooking();
     await q(`update pw_slots set state = 'live' where id = $1`, [live.slot]);
     await onChain(live.bk, live.slot, live.artworkId, live.artist.id);
     await q(`update chain_outbox set status = 'dead' where idempotency_key = $1`, [exhibitionKey("activate", live.bk, live.slot)]);
