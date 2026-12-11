@@ -119,7 +119,7 @@ Then discard `DEPLOYER_PRIVATE_KEY`.
 | `MERKLE_VERIFIER_ADDRESS` | from `84532.json`; switches the daily lazy-mint root from `ArtwallCOA.commitRoot` to `MerkleVerifier.postRoot` |
 | `CHAIN_ANCHOR_KMS_KEY_ID` / `CHAIN_ANCHOR_PRIVATE_KEY` | the anchor key (`ANCHOR_ADDRESS`); KMS preferred, raw key refused on chain 8453 |
 | `WALL_REGISTRY_ADDRESS` / `EXHIBITION_MANAGER_ADDRESS` | from `84532.json`; wall and exhibition writes stay queued until both are set |
-| `CHAIN_ALLOWED_CONTRACTS` | comma list of all five proxy addresses from `84532.json` (optional on testnet, required on 8453) |
+| `CHAIN_ALLOWED_CONTRACTS` | comma list of all five proxy addresses from `84532.json` (optional on testnet; on 8453 the committed `config/deployments/8453.json` is used instead) |
 
 Apply migration `0105_lazy_mint_merkle_verifier.sql` too. With `MERKLE_VERIFIER_ADDRESS`
 set, the merkle-root cron batches only new-format (v2) commitments, at most one root per
@@ -148,11 +148,13 @@ the writes it needs (see "Dependent writes" below).
 Before signing anything, every chain-outbox run checks, and sends nothing if any check fails:
 
 1. Each `*_ADDRESS` variable is a well-formed, nonzero address and no two are the same.
-2. Each one is listed in `CHAIN_ALLOWED_CONTRACTS` when that is set (always on 8453). Set it
-   from `deployments/<chainid>.json` at deploy time, separately from the address variables,
-   so changing one address alone cannot redirect the operator key.
+2. On Base mainnet, each one equals the address committed for that same contract in
+   `apps/web/src/config/deployments/8453.json` (copy `contracts/deployments/8453.json` there in
+   the deploy PR; a test fails while they differ). `CHAIN_ALLOWED_CONTRACTS` is not used there.
+   On testnets, each one must be listed in `CHAIN_ALLOWED_CONTRACTS` when that is set.
 3. On chain: each address has contract code and grants the operator `OPERATOR_ROLE`
-   (and `ATTESTOR_ROLE` on ExhibitionManager).
+   (and `ATTESTOR_ROLE` on ExhibitionManager), and RevenueDistributor and ExhibitionManager
+   point at the configured ArtworkRegistry and WallRegistry.
 
 And at signing time the target of every write must be one of those addresses. A failure
 alerts the admins once a day ("Chain writes stopped: ...") and leaves the queue untouched.
@@ -165,7 +167,15 @@ With both wall addresses set, a work going live on the physical wall (staff veri
 checklist and scan) queues, in the same transaction: `slot_register` (first time on that
 slot), `artwork_register` (shared with sales), `exhibition_attest` (§119, valid to the
 booking's last day plus 7 days), `exhibition_schedule` and `exhibition_activate`. Moving a
-live slot to `ended`, or force-releasing it, queues `exhibition_end`. Taking a registered
+live slot to `ended`, or force-releasing it, queues `exhibition_end` for the booking whose
+exhibition is open on chain for that slot.
+
+Go-live first runs the exhibition hard gate (`canExhibit`, rules 17/18/19/41: verified artist,
+tag binding at least B2, provenance at least P3, no staff block) for a catalogued artwork, and
+refuses with its reasons; a refusal changes nothing and queues nothing. A walk-in piece with no
+artwork record still goes live as a wall rental, with no chain record (pending Alok's decision).
+The end waits only for the schedule, so a dead activation cannot leave an exhibition open on
+chain; a late activation after the end counts as done. Taking a registered
 slot to maintenance/blocked and back queues `slot_active`. The physical wall belongs to
 ArtWall, so its on-chain owner is a pseudonym and its revenue share is 0.
 
@@ -174,8 +184,8 @@ ArtWall, so its on-chain owner is a pseudonym and its revenue share is 0.
 A row can name the rows it needs (`depends_on`); the worker leaves it pending, without
 spending an attempt, until each of those is `confirmed`. A settlement waits for its
 artwork's register, a schedule for the attestation and the slot, an activation for its
-schedule, an end for its activation. A row whose prerequisite is `dead` waits forever:
-fix and retry the dead one from the Chain writes page and the rest follow.
+schedule, an end for its schedule. A row whose prerequisite is `dead` waits forever; the Chain
+writes page lists it as "waiting on a dead write". Fix and retry the dead one and the rest follow.
 
 `NEXT_PUBLIC_NFT_CONTRACT_ADDRESS` is the **COA**. `DeployAll` deploys a new COA;
 keep the old address in the app unless you mean to switch, because vouchers are

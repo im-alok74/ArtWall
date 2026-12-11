@@ -10,6 +10,7 @@ import {
   buildSlotActiveWrite,
   exhibitionKey,
   slotActiveFor,
+  slotIdFor,
   slotRegisterKey,
 } from "@/features/blockchain/wall-chain";
 
@@ -89,15 +90,20 @@ export async function enqueueEndForLiveSlots(client: PoolClient, bookingId: stri
   return n;
 }
 
-/** The live booking on a slot, if any (for the end write). Null when the chain outbox is off. */
+/**
+ * The booking whose exhibition is open on chain for this slot: the one with a
+ * schedule queued for the slot and no end queued yet. Not "the newest paid
+ * booking", which may be the next tenant's. Null when the outbox is off.
+ */
 export async function liveBookingOnSlot(client: PoolClient, pwSlotId: string): Promise<string | null> {
   if (!chainOutboxEnabled()) return null;
   const r = await client.query<{ booking_id: string }>(
-    `select bs.booking_id from pw_booking_slots bs
-       join pw_bookings b on b.id = bs.booking_id
-      where bs.slot_id = $1 and b.status in ('paid', 'completed')
-      order by b.created_at desc limit 1`,
-    [pwSlotId],
+    `select s.payload->>'bookingId' as booking_id from chain_outbox s
+      where s.kind = 'exhibition_schedule' and s.payload->>'slotId' = $1
+        and not exists (select 1 from chain_outbox e
+                         where e.kind = 'exhibition_end' and e.payload->>'exhibitionId' = s.payload->>'exhibitionId')
+      order by s.created_at desc limit 1`,
+    [slotIdFor(pwSlotId)],
   );
   return r.rows[0]?.booking_id ?? null;
 }

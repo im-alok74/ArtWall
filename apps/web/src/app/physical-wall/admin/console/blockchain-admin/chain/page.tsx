@@ -16,13 +16,26 @@ const short = (s: string | null, n = 120) => (s ? (s.length > n ? `${s.slice(0, 
 export default async function ChainWritesPage() {
   await requireAnyAdminRolePage(["blockchain_admin"], "/physical-wall/admin/console/blockchain-admin/chain");
 
-  const [counts, open, recent, cursor] = await Promise.all([
+  const [counts, open, blocked, recent, cursor] = await Promise.all([
     db.select({ status: chainOutbox.status, n: sql<number>`count(*)::int` }).from(chainOutbox).groupBy(chainOutbox.status),
     // Everything not finished: dead, retrying, in flight. Confirmed rows are the "recent" table below.
     db
       .select()
       .from(chainOutbox)
       .where(or(inArray(chainOutbox.status, ["dead", "submitted"]), and(eq(chainOutbox.status, "pending"), gt(chainOutbox.attempts, 0))))
+      .orderBy(desc(chainOutbox.updatedAt))
+      .limit(100),
+    // Pending rows that wait (0100) on a write that is dead: they will never go until it is retried.
+    db
+      .select()
+      .from(chainOutbox)
+      .where(
+        and(
+          eq(chainOutbox.status, "pending"),
+          sql`exists (select 1 from unnest(coalesce(${chainOutbox.dependsOn}, '{}'::text[])) as k(key)
+                       join chain_outbox d on d.idempotency_key = k.key where d.status = 'dead')`,
+        ),
+      )
       .orderBy(desc(chainOutbox.updatedAt))
       .limit(100),
     db.select().from(chainOutbox).where(eq(chainOutbox.status, "confirmed")).orderBy(desc(chainOutbox.confirmedAt)).limit(20),
@@ -32,7 +45,11 @@ export default async function ChainWritesPage() {
   const now = new Date();
   const by = (s: string) => counts.find((c) => c.status === s)?.n ?? 0;
   const wiring = chainWiring(process.env);
-  const rows = open.map((r) => ({ ...r, flag: attention(r, now) }));
+  const blockedIds = new Set(blocked.map((r) => r.id));
+  const rows = [...open.filter((r) => !blockedIds.has(r.id)), ...blocked].map((r) => ({
+    ...r,
+    flag: attention({ ...r, blockedByDead: blockedIds.has(r.id) }, now),
+  }));
 
   return (
     <Page
@@ -56,7 +73,7 @@ export default async function ChainWritesPage() {
       <Table
         title="Needs attention"
         head={["Kind", "State", "Attempts", "Last error", "Tx", "Updated", ""]}
-        empty="Nothing is dead, retrying or in flight."
+        empty="Nothing is dead, retrying, waiting on a dead write or in flight."
         rows={rows.map((r) => [
           r.kind,
           r.flag ?? r.status,

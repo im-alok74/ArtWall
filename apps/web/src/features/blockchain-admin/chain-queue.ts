@@ -5,9 +5,11 @@ export interface QueueRow {
   status: string;
   attempts: number;
   submittedAt: Date | null;
+  /** A pending row one of whose prerequisites (depends_on, 0100) is dead: it will never go until that one is retried. */
+  blockedByDead?: boolean;
 }
 
-export type Attention = "dead" | "retrying" | "stuck";
+export type Attention = "dead" | "retrying" | "stuck" | "waiting on a dead write";
 
 /**
  * Which rows need a human. `dead` gave up (a revert or too many attempts) and only an
@@ -17,6 +19,7 @@ export type Attention = "dead" | "retrying" | "stuck";
  */
 export function attention(row: QueueRow, now: Date): Attention | null {
   if (row.status === "dead") return "dead";
+  if (row.status === "pending" && row.blockedByDead) return "waiting on a dead write";
   if (row.status === "pending" && row.attempts > 0) return "retrying";
   if (row.status === "submitted" && row.submittedAt && now.getTime() - row.submittedAt.getTime() >= DEFAULT_OUTBOX_OPTIONS.lostAfterMs) {
     return "stuck";

@@ -49,6 +49,10 @@ export function outboxChainConfig(chainId: number = DEFAULT_CHAIN_ID): OutboxCha
 }
 
 const roleAbi = parseAbi(["function hasRole(bytes32 role, address account) view returns (bool)"]);
+const wiringAbi = parseAbi([
+  "function artworkRegistry() view returns (address)",
+  "function wallRegistry() view returns (address)",
+]);
 const OPERATOR_ROLE = keccak256(toBytes("OPERATOR_ROLE"));
 const ATTESTOR_ROLE = keccak256(toBytes("ATTESTOR_ROLE"));
 
@@ -80,6 +84,21 @@ export async function verifyOutboxContracts(cfg: OutboxChainConfig, chainId: num
       const ok = await publicClient.readContract({ address, abi: roleAbi, functionName: "hasRole", args: [role, account.address] });
       if (!ok) problems.push(`${name} at ${address} does not grant the operator ${role === OPERATOR_ROLE ? "OPERATOR_ROLE" : "ATTESTOR_ROLE"}`);
     }
+  }
+  // The contracts must point at each other as configured: a distributor or
+  // exhibition manager wired to some other registry would record sales and
+  // exhibitions against tokens and slots the app never wrote.
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const wiring: [string, Address | undefined, "artworkRegistry" | "wallRegistry", Address | undefined][] = [
+    ["RevenueDistributor", cfg.addresses.revenueDistributor, "artworkRegistry", cfg.addresses.artworkRegistry],
+    ["RevenueDistributor", cfg.addresses.revenueDistributor, "wallRegistry", cfg.addresses.wallRegistry],
+    ["ExhibitionManager", cfg.addresses.exhibitionManager, "artworkRegistry", cfg.addresses.artworkRegistry],
+    ["ExhibitionManager", cfg.addresses.exhibitionManager, "wallRegistry", cfg.addresses.wallRegistry],
+  ];
+  for (const [name, address, getter, expected] of wiring) {
+    if (!address || !expected || problems.some((p) => p.startsWith(`${name} at`))) continue;
+    const actual = await publicClient.readContract({ address, abi: wiringAbi, functionName: getter });
+    if (!same(actual, expected)) problems.push(`${name}.${getter}() is ${actual}, not the configured ${expected}`);
   }
   return problems;
 }

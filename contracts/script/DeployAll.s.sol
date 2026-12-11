@@ -97,6 +97,7 @@ contract DeployAll is Script {
         d.wall.grantRole(recorder, address(d.revenue)); // recordSale
         d.revenue.setRegistries(address(d.artwork), address(d.wall));
         d.artwork.setMerkleVerifier(address(d.merkle));
+        d.artwork.setAllowedCoa(address(d.coa));
 
         // §118: bound what a leaked operator key can write per day, from block one.
         require(dailyWriteCap != 0, "daily write cap must be nonzero");
@@ -141,6 +142,7 @@ contract DeployAll is Script {
         require(address(d.revenue.artworkRegistry()) == address(d.artwork), "revenue->artwork");
         require(address(d.revenue.wallRegistry()) == address(d.wall), "revenue->wall");
         require(address(d.artwork.merkleVerifier()) == address(d.merkle), "artwork->merkle");
+        require(d.artwork.allowedCoa() == address(d.coa), "artwork->coa");
         require(d.artwork.totalRegistered() == 0 && d.wall.totalSlots() == 0, "state not empty");
     }
 

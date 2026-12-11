@@ -42,6 +42,8 @@ contract Phase1Test is Test {
         rev.setRegistries(address(art), address(wall));
         wall.grantRole(wall.RECORDER_ROLE(), address(rev)); // distributor records sales on the wall
         art.setMerkleVerifier(address(mv));
+        vm.etch(address(0xC0A), hex"00"); // stands in for the deployed ArtwallCOA
+        art.setAllowedCoa(address(0xC0A));
         vm.stopPrank();
     }
 
@@ -224,6 +226,26 @@ contract Phase1Test is Test {
         art.linkCoa(1, coa, 56);
         vm.expectRevert(abi.encodeWithSelector(ArtworkRegistry.CoaTokenAlreadyLinked.selector, coa, uint256(55)));
         art.linkCoa(2, coa, 55);
+        vm.stopPrank();
+    }
+
+    function test_linkCoa_onlyFromTheAllowedCoa() public {
+        _reg(1, 0);
+        address other = address(new ArtworkRegistry()); // any contract that is not the allowed COA
+        vm.prank(operator);
+        vm.expectRevert(abi.encodeWithSelector(ArtworkRegistry.CoaNotAllowed.selector, other));
+        art.linkCoa(1, other, 1);
+    }
+
+    function test_setAllowedCoa_adminOnly_andMustBeAContract() public {
+        vm.prank(operator);
+        vm.expectRevert(ArtwallUpgradeable.NotAdmin.selector);
+        art.setAllowedCoa(address(0xC0A));
+        vm.startPrank(admin);
+        vm.expectRevert(ArtworkRegistry.ZeroAddress.selector);
+        art.setAllowedCoa(address(0));
+        vm.expectRevert(abi.encodeWithSelector(ArtworkRegistry.CoaNotAllowed.selector, address(0xDEAD)));
+        art.setAllowedCoa(address(0xDEAD)); // no code
         vm.stopPrank();
     }
 

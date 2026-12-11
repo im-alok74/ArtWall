@@ -126,7 +126,13 @@ export function buildGoLiveWrites(i: GoLiveInput): OutboxWrite[] {
   ];
 }
 
-/** live -> ended (or a force-release of a live slot): end the exhibition once it is active on chain. */
+/**
+ * live -> ended (or a force-release of a live slot). Waits only for the
+ * schedule, not the activation: a dead activate must not leave the exhibition
+ * (and the slot and artwork it holds) open on chain. end() works on a
+ * Scheduled exhibition once its window has started, and the go-live window
+ * starts at go-live. A late activate after the end is then a no-op.
+ */
 export function buildEndWrite(bookingId: string, pwSlotId: string): OutboxWrite {
   const payload = { exhibitionId: exhibitionIdFor(bookingId, pwSlotId) };
   exhibitionIdPayload.parse(payload);
@@ -134,7 +140,7 @@ export function buildEndWrite(bookingId: string, pwSlotId: string): OutboxWrite 
     idempotencyKey: exhibitionKey("end", bookingId, pwSlotId),
     kind: "exhibition_end",
     payload,
-    dependsOn: [exhibitionKey("activate", bookingId, pwSlotId)],
+    dependsOn: [exhibitionKey("schedule", bookingId, pwSlotId)],
   };
 }
 

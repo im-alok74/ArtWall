@@ -29,6 +29,9 @@ contract Phase1HardeningTest is Test {
         bytes32 recorderRole = wall.RECORDER_ROLE();
         vm.prank(admin);
         wall.grantRole(recorderRole, recorder);
+        vm.etch(address(0xC0A), hex"00"); // stands in for the deployed ArtwallCOA
+        vm.prank(admin);
+        art.setAllowedCoa(address(0xC0A));
         vm.prank(operator);
         art.registerArtwork(1, artist, META, bytes32(0), artist, 100);
         vm.prank(operator);

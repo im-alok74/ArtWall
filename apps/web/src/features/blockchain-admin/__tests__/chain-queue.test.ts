@@ -10,6 +10,8 @@ describe("attention", () => {
     expect(attention({ status: "dead", attempts: 8, submittedAt: null }, now)).toBe("dead");
     expect(attention({ status: "pending", attempts: 2, submittedAt: null }, now)).toBe("retrying");
     expect(attention({ status: "pending", attempts: 0, submittedAt: null }, now)).toBeNull(); // just queued
+    // 0100: waiting on a dead prerequisite never goes by itself.
+    expect(attention({ status: "pending", attempts: 0, submittedAt: null, blockedByDead: true }, now)).toBe("waiting on a dead write");
     expect(attention({ status: "submitted", attempts: 0, submittedAt: ago(16) }, now)).toBe("stuck");
     expect(attention({ status: "submitted", attempts: 0, submittedAt: ago(5) }, now)).toBeNull();
     expect(attention({ status: "confirmed", attempts: 1, submittedAt: ago(60) }, now)).toBeNull();

@@ -1,5 +1,7 @@
 import type { Address } from "viem";
 
+import { COMMITTED_DEPLOYMENTS, type Deployment, type DeployedName } from "@/config/chain-deployments";
+
 /**
  * §118 contract allowlist. Pure (env in, verdict out) so every rule is unit
  * tested; the on-chain half (bytecode + role checks) is in outbox-chain.ts.
@@ -8,11 +10,12 @@ import type { Address } from "viem";
  *  1. Each configured contract address is a well-formed, nonzero address, and
  *     no two contracts share one (a copy-paste slip would point, say,
  *     settlements at the registry).
- *  2. CHAIN_ALLOWED_CONTRACTS is a second, separately set list of the deployed
- *     proxies (copied from contracts/deployments/<chainid>.json at deploy
- *     time). Every configured address must appear in it. Required on Base
- *     mainnet: changing one address variable alone then cannot redirect the
- *     operator key's writes to another contract.
+ *  2. A second list of the deployed proxies that the address variables must
+ *     match. On Base mainnet it is the committed deployment
+ *     (config/deployments/8453.json, copied from DeployAll's output), and each
+ *     address must be the one committed for that same contract: changing a
+ *     setting cannot redirect the operator key without a reviewed commit. On
+ *     testnets it is CHAIN_ALLOWED_CONTRACTS when set (membership only).
  *  3. The signer refuses any write whose target is not in the configured set
  *     (assertWriteAllowed), whatever the payload says.
  */
@@ -32,6 +35,15 @@ const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const ZERO = `0x${"0".repeat(40)}`;
 export const BASE_MAINNET = 8453;
 
+/** Which deployment entry each address variable must equal on mainnet. */
+const DEPLOYED_NAME: Record<ContractName, DeployedName> = {
+  artworkRegistry: "ArtworkRegistry",
+  revenueDistributor: "RevenueDistributor",
+  wallRegistry: "WallRegistry",
+  exhibitionManager: "ExhibitionManager",
+  merkleVerifier: "MerkleVerifier",
+};
+
 export type AllowlistVerdict =
   | { ok: true; addresses: Partial<Record<ContractName, Address>>; allowed: ReadonlySet<string> }
   | { ok: false; errors: string[] };
@@ -48,7 +60,11 @@ export function parsePinnedList(raw: string | undefined): { list: Set<string> | 
   return { list, errors };
 }
 
-export function checkAllowlist(env: Env, chainId: number): AllowlistVerdict {
+export function checkAllowlist(
+  env: Env,
+  chainId: number,
+  committed: Readonly<Record<number, Deployment>> = COMMITTED_DEPLOYMENTS,
+): AllowlistVerdict {
   const errors: string[] = [];
   const addresses: Partial<Record<ContractName, Address>> = {};
   const seen = new Map<string, ContractName>();
@@ -74,14 +90,21 @@ export function checkAllowlist(env: Env, chainId: number): AllowlistVerdict {
     addresses[name] = value as Address;
   }
 
-  const pinned = parsePinnedList(env.CHAIN_ALLOWED_CONTRACTS);
-  errors.push(...pinned.errors);
-  if (pinned.list === null && chainId === BASE_MAINNET && seen.size > 0) {
-    errors.push("CHAIN_ALLOWED_CONTRACTS must be set on Base mainnet");
-  }
-  if (pinned.list) {
+  if (chainId === BASE_MAINNET) {
+    // Mainnet: the committed deployment, contract by contract. The env list is not consulted.
+    const deployment = committed[BASE_MAINNET] ?? {};
     for (const [lower, name] of seen) {
-      if (!pinned.list.has(lower)) errors.push(`${CONTRACT_ENV[name]} is not in CHAIN_ALLOWED_CONTRACTS`);
+      const expected = deployment[DEPLOYED_NAME[name]];
+      if (!expected) errors.push(`${CONTRACT_ENV[name]} is set but no ${DEPLOYED_NAME[name]} is committed for Base mainnet (config/deployments/8453.json)`);
+      else if (expected.toLowerCase() !== lower) errors.push(`${CONTRACT_ENV[name]} is not the committed ${DEPLOYED_NAME[name]} for Base mainnet`);
+    }
+  } else {
+    const pinned = parsePinnedList(env.CHAIN_ALLOWED_CONTRACTS);
+    errors.push(...pinned.errors);
+    if (pinned.list) {
+      for (const [lower, name] of seen) {
+        if (!pinned.list.has(lower)) errors.push(`${CONTRACT_ENV[name]} is not in CHAIN_ALLOWED_CONTRACTS`);
+      }
     }
   }
 

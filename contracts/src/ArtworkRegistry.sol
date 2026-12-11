@@ -77,6 +77,11 @@ contract ArtworkRegistry is ArtwallUpgradeable, IERC2981 {
     ///      registry<->COA mapping 1:1 in both directions (D-3).
     mapping(address => mapping(uint256 => uint256)) private _registryIdOfCoa;
     MerkleVerifier public merkleVerifier;
+    /// @notice The one ArtwallCOA contract certificates may be linked from
+    ///         (admin-set). Without it the operator could link a certificate
+    ///         "from" any contract, including one it deployed itself.
+    ///         Appended; never reorder the slots above.
+    address public allowedCoa;
 
     event ArtworkRegistered(
         uint256 indexed tokenId, address indexed owner, bytes32 metadataHash, bytes32 nfcTagUidHash
@@ -88,6 +93,7 @@ contract ArtworkRegistry is ArtwallUpgradeable, IERC2981 {
     event StatusUpdated(uint256 indexed tokenId, Status status);
     event CoaLinked(uint256 indexed tokenId, address indexed coa, uint256 coaTokenId);
     event MerkleVerifierUpdated(address indexed merkleVerifier);
+    event AllowedCoaUpdated(address indexed coa);
 
     error ArtworkAlreadyExists(uint256 tokenId);
     error UnknownArtwork(uint256 tokenId);
@@ -95,6 +101,7 @@ contract ArtworkRegistry is ArtwallUpgradeable, IERC2981 {
     error TagAlreadyBound(bytes32 nfcTagUidHash);
     error TagAlreadySet(uint256 tokenId, bytes32 existing);
     error ZeroAddress();
+    error CoaNotAllowed(address coa);
     error RoyaltyWithoutReceiver(uint96 bps);
     error ZeroTokenId();
     error NotActive(uint256 tokenId, Status status);
@@ -266,11 +273,21 @@ contract ArtworkRegistry is ArtwallUpgradeable, IERC2981 {
     function linkCoa(uint256 tokenId, address coa, uint256 coaTokenId) external whenNotPaused onlyOperator rateLimited {
         if (!_artworks[tokenId].exists) revert UnknownArtwork(tokenId);
         if (coa == address(0)) revert ZeroAddress();
+        if (coa != allowedCoa) revert CoaNotAllowed(coa);
         if (_coaLink[tokenId].coa != address(0)) revert CoaAlreadyLinked(tokenId);
         if (_registryIdOfCoa[coa][coaTokenId] != 0) revert CoaTokenAlreadyLinked(coa, coaTokenId);
         _coaLink[tokenId] = CoaLink({coa: coa, coaTokenId: coaTokenId});
         _registryIdOfCoa[coa][coaTokenId] = tokenId;
         emit CoaLinked(tokenId, coa, coaTokenId);
+    }
+
+    /// @notice Which ArtwallCOA certificates may be linked from. Admin-only:
+    ///         it decides which certificates count as this registry's.
+    function setAllowedCoa(address coa) external onlyAdmin {
+        if (coa == address(0)) revert ZeroAddress();
+        if (coa.code.length == 0) revert CoaNotAllowed(coa);
+        allowedCoa = coa;
+        emit AllowedCoaUpdated(coa);
     }
 
     function setMerkleVerifier(address verifier) external onlyAdmin {

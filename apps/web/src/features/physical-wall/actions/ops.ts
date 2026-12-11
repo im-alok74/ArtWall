@@ -1,5 +1,8 @@
 "use server";
 
+import { canExhibit } from "@/features/policy/engine";
+import { logPolicyDecision } from "@/features/policy/log";
+import { isArtworkBlocked, loadTrustDimensions } from "@/features/policy/trust";
 import { enqueueGoLiveChainWrites } from "@/features/blockchain/wall-chain-enqueue";
 import { z } from "zod";
 
@@ -406,6 +409,36 @@ export async function verifyAndGoLive(
       }
 
       assertTransition(slot.state, "installed", { isAdmin: false });
+
+      // §119, rules 17/18/19/41: a catalogued artwork goes on a public wall only
+      // if it clears the exhibition hard gate (artist identity, binding >= B2,
+      // provenance >= P3, no staff block), the same gate publishExhibition uses.
+      // Checked before anything changes, so a refusal changes nothing and queues
+      // nothing on chain. A walk-in piece with no artwork record has no trust
+      // record to check: it keeps the wall-rental flow and gets no chain record.
+      const gated = await client.query<{ artwork_id: string | null }>(
+        `select artwork_id from pw_booking_slots where booking_id = $1 and slot_id = $2`,
+        [bookingId, slotId]
+      );
+      const gatedArtworkId = gated.rows[0]?.artwork_id ?? null;
+      if (gatedArtworkId) {
+        const artworkBlocked = await isArtworkBlocked(gatedArtworkId);
+        const trust = await loadTrustDimensions(gatedArtworkId);
+        const decision = canExhibit({ trust, artworkBlocked });
+        await logPolicyDecision({
+          gate: "canExhibit",
+          subjectType: "artwork",
+          subjectId: gatedArtworkId,
+          actorId: actor.id,
+          decision,
+          inputs: { trust, artworkBlocked, bookingId, slotId },
+        });
+        if (!decision.allow) {
+          throw new PreconditionError(
+            `This artwork can't go on the wall yet: ${decision.reasons.join(", ")}. It needs a verified artist, a verified tag binding and an anchored certificate.`
+          );
+        }
+      }
 
       await client.query(
         `update pw_checkins

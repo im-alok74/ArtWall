@@ -199,11 +199,13 @@ export type PreparedCall = {
   /** For a revert that means success only with particular arguments. */
   appliedByRevert?: (err: unknown) => boolean;
   /**
-   * A revert that means "already applied" only for one value of its first
-   * argument, e.g. IllegalTransition(from = Ended, to = Ended) is a replay of
-   * end(), but IllegalTransition(from = Cancelled, to = Ended) is a real failure.
+   * A revert that means "nothing left to do" only for some values of its first
+   * argument. IllegalTransition(from = Ended, to = Ended) is a replay of end();
+   * IllegalTransition(from = Ended, to = Active) is a late activate on an
+   * exhibition that has already ended (the end waits only on the schedule), so
+   * it is done too. IllegalTransition(from = Scheduled, ...) is not.
    */
-  alreadyAppliedWhen?: { error: string; firstArg: number };
+  alreadyAppliedWhen?: { error: string; firstArgIn: readonly number[] };
 };
 
 /** ExhibitionManager.Status as numbered on chain. */
@@ -306,20 +308,21 @@ export function prepareCall(kind: string, payload: unknown, a: ContractAddresses
       };
     }
     const p = exhibitionIdPayload.parse(payload);
-    const [functionName, target] =
+    const { Active, Ended, Cancelled } = EXHIBITION_STATUS;
+    // An exhibition already over (ended or cancelled) needs no activate, end or cancel.
+    const [functionName, settled] =
       kind === "exhibition_activate"
-        ? (["activate", EXHIBITION_STATUS.Active] as const)
+        ? (["activate", [Active, Ended, Cancelled]] as const)
         : kind === "exhibition_end"
-          ? (["end", EXHIBITION_STATUS.Ended] as const)
-          : (["cancel", EXHIBITION_STATUS.Cancelled] as const);
-    // A replay after the transition landed reverts IllegalTransition(from = target): the chain already has it.
+          ? (["end", [Ended, Cancelled]] as const)
+          : (["cancel", [Cancelled, Ended]] as const);
     return {
       address: exm,
       abi: exhibitionManagerAbi,
       functionName,
       args: [p.exhibitionId],
       alreadyAppliedErrors: [],
-      alreadyAppliedWhen: { error: "IllegalTransition", firstArg: target },
+      alreadyAppliedWhen: { error: "IllegalTransition", firstArgIn: settled },
     };
   }
   throw new Error(`unknown outbox kind: ${kind}`);
@@ -352,7 +355,7 @@ export function isAlreadyApplied(err: unknown, names: string[], when?: PreparedC
   if (names.includes(n)) return true;
   if (when && n === when.error) {
     const first = revertArgs(err)?.[0];
-    return first !== undefined && Number(first) === when.firstArg;
+    return first !== undefined && when.firstArgIn.includes(Number(first));
   }
   return false;
 }

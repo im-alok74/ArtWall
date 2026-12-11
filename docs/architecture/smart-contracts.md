@@ -167,8 +167,9 @@ transaction as the slot change:
 Ids are hashes of the app ids (`artwall:slot:v1:`, `artwall:exhibition:v1:<booking>:<slot>`),
 so a replay is a no-op. The wall is ArtWall's own: its on-chain owner is a
 pseudonym and its revenue share 0. The §119 attestation is the app's verdict at
-go-live (checklist verified, signed agreement, staff scan); the chain records
-it and re-checks it at `activate`. The curated `exhibitions` table (shows of
+go-live: the app runs `canExhibit` (verified artist, binding >= B2, provenance
+>= P3, no block) and refuses go-live otherwise, then attests; the chain records
+it and re-checks it at `activate`. `end` waits only for the schedule. The curated `exhibitions` table (shows of
 many works, often virtual) has no slot and is not an on-chain exhibition.
 
 ## §118 controls
@@ -211,10 +212,14 @@ All five contracts inherit `ArtwallUpgradeable`, so the controls exist once:
   signs, so a write that would revert is never broadcast, and the contract's own
   custom error decides whether it was already applied.
 - **Contract allowlist** — `features/blockchain/contract-allowlist.ts`: the
-  configured addresses must be well formed, distinct and listed in
-  `CHAIN_ALLOWED_CONTRACTS` (required on Base mainnet); before each drain the
-  worker checks each one has code and grants the operator its roles; and the
-  signer refuses any write whose target is not one of them. Any failure stops
+  configured addresses must be well formed and distinct; on Base mainnet each
+  must equal the committed address for that contract
+  (`apps/web/src/config/deployments/8453.json`), on testnets be listed in
+  `CHAIN_ALLOWED_CONTRACTS`; before each drain the worker checks each one has
+  code, grants the operator its roles and is wired to the configured
+  registries; and the signer refuses any write whose target is not one of them.
+  `ArtworkRegistry.linkCoa` accepts certificates only from the admin-set
+  `allowedCoa` (DeployAll sets it to the COA it deploys). Any failure stops
   all writes and alerts the admins.
 
 Not done here, and still required before mainnet per §19: external audit and
