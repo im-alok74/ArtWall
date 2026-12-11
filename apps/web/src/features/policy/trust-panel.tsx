@@ -37,7 +37,7 @@ const COA_LEVEL_COPY: Record<number, string> = {
 // Bible section 10 Part 1 / 14.
 const CERTIFICATION_PATH_COPY: Record<string, string> = {
   lazy: "Lazy mint (free, on first trigger)",
-  polygon: "Polygon zkEVM certificate",
+  polygon: "On-chain certificate (not tradeable)",
   base_nft: "Base L2 NFT (tradeable)",
 };
 

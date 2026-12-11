@@ -103,7 +103,8 @@ export function IssueCertificateForm({
  */
 const CERTIFICATION_PATHS = [
   { value: "lazy", label: "Lazy mint — free, anchored on the next trigger" },
-  { value: "polygon", label: "Polygon zkEVM certificate — ₹499, immediate" },
+  // The stored value stays "polygon" (0076 check constraint); the certificate is recorded on Base.
+  { value: "polygon", label: "On-chain certificate — ₹499, recorded now, not tradeable" },
   { value: "base_nft", label: "Base NFT (ERC-721) — ₹299, immediate and tradeable" },
 ] as const;
 

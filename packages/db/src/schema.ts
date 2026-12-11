@@ -158,7 +158,9 @@ export const artworks = pgTable("artworks", {
    *            is anchored in the daily Merkle root and only materialises on a
    *            trigger (first sale, NFC binding, exhibition placement, artist
    *            request, secondary listing)
-   *   polygon  Rs.499 Polygon zkEVM certificate — immediate, not tradeable
+   *   polygon  Rs.499 on-chain certificate — immediate, not tradeable. The value
+   *            keeps its old name; Polygon zkEVM was sunset (3 July 2026) and the
+   *            certificate is recorded on Base like everything else
    *   base_nft Rs.299 Base L2 ERC-721 — immediate and tradeable
    *
    * On the artwork, not the certificate: the path is a property of the work,

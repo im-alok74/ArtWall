@@ -455,6 +455,7 @@ condition photos, private business data.
 | AWS EKS + Terraform + ArgoCD | Vercel |
 | Cloudflare R2 | Cloudinary |
 | `/explore` | `/discover` |
+| Polygon zkEVM for certificates and all contracts (§10, §14, §19) | Base (Sepolia, then mainnet 8453): zkEVM was sunset on 3 July 2026. The ₹499 path keeps its stored value `polygon` but is labelled "On-chain certificate" and recorded on Base |
 
 **These are real divergences, not errors to "fix" blindly.** The Bible's *rules* (policy,
 eligibility, invariants, privacy, security) are binding. Its *infrastructure choices* were made

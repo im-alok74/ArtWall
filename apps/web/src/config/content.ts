@@ -89,7 +89,7 @@ export const services: readonly Service[] = [
     title: "Provenance and COA",
     summary: "A certificate that travels with the work, for life.",
     detail:
-      "NTAG424 NFC DNA tags (AES-128), QR verification, certificates on Polygon, and CNN image binding tying the physical object to its record. ₹500–2,500 per certificate, against ₹5,000–50,000 elsewhere.",
+      "NTAG424 NFC DNA tags (AES-128), QR verification, certificates on Base, and CNN image binding tying the physical object to its record. ₹500–2,500 per certificate, against ₹5,000–50,000 elsewhere.",
     image: provenanceImage,
     imageAlt:
       "A physical artwork bound to its on-chain certificate by an NFC tag and image fingerprint, so the object and its record cannot be separated.",
@@ -119,7 +119,7 @@ export const services: readonly Service[] = [
     title: "Demand-Triggered Sale",
     summary: "Patented. No prior art anywhere in the world.",
     detail:
-      "Five weighted demand signals accumulate until they cross the threshold the artist set, and only then does the work unlock. Plus a 4% perpetual royalty on every resale, enforced by ERC-2981 on Polygon.",
+      "Five weighted demand signals accumulate until they cross the threshold the artist set, and only then does the work unlock. Plus a 4% perpetual royalty on every resale, enforced by ERC-2981 on Base.",
     image: demandTriggeredImage,
     imageAlt:
       "Five weighted demand signals accumulating toward the threshold an artist set, at which point the work unlocks for sale.",
@@ -145,7 +145,7 @@ export const howItWorks: readonly Step[] = [
     number: "02",
     title: "Upload and certify",
     detail:
-      "Add work to a vernacular-first catalogue covering 300+ artforms. Each piece receives a provenance certificate on Polygon, and an NFC tag physically binds the object to its on-chain record.",
+      "Add work to a vernacular-first catalogue covering 300+ artforms. Each piece receives a provenance certificate on Base, and an NFC tag physically binds the object to its on-chain record.",
   },
   {
     number: "03",
@@ -163,7 +163,7 @@ export const howItWorks: readonly Step[] = [
     number: "05",
     title: "Earn royalties, permanently",
     detail:
-      "ERC-2981 contracts on Polygon enforce a 4% royalty on every resale. Not a promise in a contract nobody reads. A rule that is technically difficult to evade, with every secondary sale visible to you.",
+      "ERC-2981 contracts on Base enforce a 4% royalty on every resale. Not a promise in a contract nobody reads. A rule that is technically difficult to evade, with every secondary sale visible to you.",
   },
 ] as const;
 
@@ -186,7 +186,7 @@ export const audiences: readonly Audience[] = [
       "Free four-tier verification: DigiLocker KYC, AI scan, curator review, peer endorsement",
       "The registry is a business hub: portfolio, exhibitions, sales, provenance, earnings, analytics, GST invoicing",
       "Keep 90% of every sale, on a 10% platform commission",
-      "A perpetual 4% royalty on every resale, through ERC-2981 on Polygon",
+      "A perpetual 4% royalty on every resale, through ERC-2981 on Base",
       "Vernacular-first CMS, 300+ artforms, multi-language interface across 29 states",
       "Plans: Free for five artworks, then ₹499, ₹1,499 and ₹4,999 a month",
     ],
@@ -199,7 +199,7 @@ export const audiences: readonly Audience[] = [
     points: [
       "Exhibition management: event wizard, artist curation, scheduling, ticketing, analytics",
       "Gallery operations: inventory, artist roster, sales tracking, GST-automated invoicing",
-      "Blockchain provenance and a COA for every work, on Polygon with NFC binding",
+      "Blockchain provenance and a COA for every work, on Base with NFC binding",
       "CuratorConnect: find verified artists from the Indiagrapher community",
       "Secondary market tracking: resales, royalties, and a complete price history",
       "DPDP-compliant data handling, consent management and reporting from day one",
@@ -254,7 +254,7 @@ export const painStages: readonly PainStage[] = [
     problem: "Widespread forgery, and no standard",
     fixes: [
       "A nine-layer anti-fraud engine, designed for a 99%+ block rate",
-      "Immutable certificates on Polygon, bound to the object with NFC",
+      "Immutable certificates on Base, bound to the object with NFC",
       "₹500–2,500 per certificate, against ₹5,000–50,000 elsewhere",
     ],
   },
@@ -271,7 +271,7 @@ export const painStages: readonly PainStage[] = [
     stage: "Royalty",
     problem: "Nothing at all from the secondary market",
     fixes: [
-      "A 4% perpetual royalty via ERC-2981 on Polygon",
+      "A 4% perpetual royalty via ERC-2981 on Base",
       "Section 53A resale right, automated on-chain and PMLA-compliant",
       "Every resale visible in the artist's own dashboard",
     ],
@@ -360,12 +360,12 @@ export const faqs = [
   {
     question: "What commission does ArtWall charge?",
     answer:
-      "10% on first-hand sales, against an industry standard of 40–60%. Artists also earn a perpetual 4% royalty on every resale, through ERC-2981 smart contracts on Polygon.",
+      "10% on first-hand sales, against an industry standard of 40–60%. Artists also earn a perpetual 4% royalty on every resale, through ERC-2981 smart contracts on Base.",
   },
   {
     question: "How does blockchain provenance work?",
     answer:
-      "Every artwork receives a provenance certificate minted on Polygon, and an NTAG424 NFC DNA tag is physically bound to the work. Every transfer and resale is recorded permanently against that record.",
+      "Every artwork receives a provenance certificate minted on Base, and an NTAG424 NFC DNA tag is physically bound to the work. Every transfer and resale is recorded permanently against that record.",
   },
   {
     question: "What is a Demand-Triggered Sale?",
