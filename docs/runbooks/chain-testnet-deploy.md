@@ -124,6 +124,12 @@ set, the merkle-root cron batches only new-format (v2) commitments, at most one 
 UTC day, and records that day on the root. Commitments made before 0099 keep their old
 leaves: they still verify on `/verify`, but cannot be registered on chain with a proof.
 
+A sale of an artwork with a v2 commitment queues `artwork_register_proof` instead of
+`artwork_register` (same key). It shows `pending` with attempts 0 and "waiting for mint
+commitment ...'s day root" in `last_error` until that day's root is `confirmed`; then it
+registers the artwork with the artist's wallet, the certificate's metadata hash and the mint
+royalty. Check with `cast call <ArtworkRegistry> "getArtwork(uint256)" <tokenId>`.
+
 `NEXT_PUBLIC_NFT_CONTRACT_ADDRESS` is the **COA**. `DeployAll` deploys a new COA;
 keep the old address in the app unless you mean to switch, because vouchers are
 bound to the contract they were signed for.

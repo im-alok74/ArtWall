@@ -4,6 +4,7 @@ import type { PoolClient } from "pg";
 
 import { enqueueChainWrite } from "@/features/blockchain/outbox-store";
 import { buildNfcBindWrite, buildRegisterWrite, buildSaleChainWrites, buildTransferWrite, tokenIdFor, type SaleItem } from "@/features/blockchain/sale-chain";
+import { committedRegisterWrite } from "@/features/blockchain/lazy-mint-register";
 
 /** Off by default: nothing is queued (and chain_outbox, migration 0090, is not touched) until this is "true". */
 export const chainOutboxEnabled = () => process.env.CHAIN_OUTBOX_ENABLED === "true";
@@ -24,7 +25,10 @@ export async function enqueueNfcBindChainWrites(client: PoolClient, artworkId: s
     `select 1 from chain_outbox where kind = 'nfc_bind' and payload->>'tokenId' = $1 and idempotency_key <> $2 limit 1`,
     [tokenIdFor(artworkId), bind.idempotencyKey],
   );
-  await enqueueChainWrite(query, buildRegisterWrite(artworkId, rows[0].userId, rows[0].title, defaultRoyaltyBps()));
+  // §14: an artwork the artist committed to registers with the committed values (and proof),
+  // as the sale and go-live paths do; otherwise with pseudonym defaults.
+  const committed = await committedRegisterWrite(query, artworkId);
+  await enqueueChainWrite(query, committed ?? buildRegisterWrite(artworkId, rows[0].userId, rows[0].title, defaultRoyaltyBps()));
   await enqueueChainWrite(query, bind);
   return other.length ? bind.idempotencyKey : null;
 }
@@ -63,8 +67,10 @@ export async function enqueueSaleChainWrites(client: PoolClient, sellerOrderId: 
       orderItemId: r.id, artworkId: r.artwork_id, sellerId: r.seller_id, title: r.title_snapshot,
       unitPricePaise: Number(r.unit_price_paise), platformFeePaise: Number(r.platform_fee_paise), curatorFeePaise: Number(r.curator_fee_paise),
     };
+    // §14: an artwork the artist committed to registers with the committed values (and proof), not pseudonym defaults.
+    const committed = await committedRegisterWrite(query, r.artwork_id);
     for (const w of buildSaleChainWrites(item, royaltyBps)) {
-      await enqueueChainWrite(query, w);
+      await enqueueChainWrite(query, w.kind === "artwork_register" && committed ? committed : w);
       n++;
     }
     if (buyerWallet) {

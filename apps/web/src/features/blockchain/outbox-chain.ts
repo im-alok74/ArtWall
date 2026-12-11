@@ -9,6 +9,7 @@ import { chainFor, publicClientFor, resilientTransport, DEFAULT_CHAIN_ID } from 
 import { AlreadyAppliedError, DailyCapReachedError, type OutboxChain } from "@/features/blockchain/outbox-core";
 import { isAlreadyApplied, isDailyCapReached, prepareCall, type ContractAddresses } from "@/features/blockchain/outbox-calls";
 import { kmsAccount } from "@/features/blockchain/kms-signer";
+import { resolveRegisterProof } from "@/features/blockchain/lazy-mint-register";
 import { awsKmsSigner } from "@/features/blockchain/kms-signer-aws";
 
 export type OperatorSigner = { kind: "kms"; keyId: string } | { kind: "key"; privateKey: Hex };
@@ -48,7 +49,10 @@ export async function viemOutboxChain(
 
   return {
     async submit(row) {
-      const call = prepareCall(row.kind, row.payload, cfg.addresses);
+      // §14: a lazy-mint registration is queued as a reference; its proof is read now
+      // (NotReadyError until the day's root is anchored, which costs no attempt).
+      const payload = row.kind === "artwork_register_proof" ? await resolveRegisterProof(row.payload) : row.payload;
+      const call = prepareCall(row.kind, payload, cfg.addresses);
       try {
         // Simulate first: a contract that already has this id answers with its own
         // custom error, which is how a re-submission after a crash becomes a success.

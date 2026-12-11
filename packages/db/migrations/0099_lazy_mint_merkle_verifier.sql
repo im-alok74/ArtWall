@@ -36,3 +36,10 @@ alter table merkle_roots add constraint merkle_roots_verifier_day_check
 -- must never batch one. A failed root does not hold its day.
 create unique index if not exists merkle_roots_verifier_day_uidx
   on merkle_roots (day_index) where anchor_target = 'verifier' and status <> 'failed';
+
+-- One v2 commitment per artwork. The registry holds one token per artwork
+-- (token id derived from the artwork id), so a second v2 leaf for the same
+-- artwork (another edition's certificate) could never be registered on chain.
+-- createMintCommitment returns the existing one instead of making a second.
+create unique index if not exists mint_commitments_v2_artwork_uidx
+  on mint_commitments (artwork_id) where leaf_version = 2;

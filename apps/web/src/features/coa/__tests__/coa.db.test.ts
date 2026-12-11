@@ -116,10 +116,17 @@ describe("COA / provenance (BE-1.17 – 1.20)", () => {
       await q(`update commission_policies set active = true where kind = 'mint_royalty' and id = 'cpol_mint_v1'`);
     }
 
+    // Asking again for the same artwork returns the one commitment (one token per artwork).
+    const again = await createMintCommitment(art3);
+    expect(again.ok).toBe(true);
+    expect(await q(`select 1 from mint_commitments where artwork_id = $1`, [art3])).toHaveLength(1);
+
     // No active policy at all -> refuses rather than minting an undefined royalty.
+    const art4 = await makeArtwork(ok.id);
+    await issueCertificate(art4);
     await q(`update commission_policies set active = false where kind = 'mint_royalty' and active`);
     try {
-      expect(await createMintCommitment(art3)).toMatchObject({
+      expect(await createMintCommitment(art4)).toMatchObject({
         ok: false,
         error: expect.stringMatching(/no active commission policy/i),
       });

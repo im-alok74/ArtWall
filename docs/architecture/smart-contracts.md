@@ -134,10 +134,23 @@ root (an earlier submission landed) it counts as anchored; if it holds a differe
 root, the commitments are released into the next day's batch and the admins are
 alerted, because only the anchor key can post.
 
-Which trigger calls `registerWithProof` (first sale, NFC binding, exhibition
-placement, artist request, secondary listing) is application wiring; today a sale
-registers the artwork directly with `registerArtwork` from the operator, which
-lands on the same token id.
+Every trigger that registers an artwork (today a sale) first looks for the
+artwork's v2 commitment (`features/blockchain/lazy-mint-register.ts`). With
+one, the artwork registers with exactly the committed values (the artist's
+wallet as owner and royalty receiver, the certificate's metadata hash, the mint
+royalty): with MerkleVerifier configured as `artwork_register_proof`
+(`registerWithProof` with the commitment's day and proof, read when the write
+is sent; until that day's root is confirmed the write waits without spending an
+attempt), otherwise as a plain `registerArtwork` with those values. Only an
+artwork with no commitment registers with the pseudonym defaults. All use the
+same `artwork:<tokenId>` key, so whichever comes first wins and later writes
+wait on it.
+
+One v2 commitment per artwork (`mint_commitments_v2_artwork_uidx`): the
+registry holds one token per artwork (`tokenIdFor(artworkId)`), so a second
+leaf, e.g. for another edition's certificate, could never register. Asking
+again returns the existing commitment. Editions as their own tokens would need
+an edition-aware token id in every chain path, and are not done.
 
 ## §118 controls
 

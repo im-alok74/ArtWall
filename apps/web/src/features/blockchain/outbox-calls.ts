@@ -11,10 +11,12 @@ export const registryAbi = parseAbi([
   "function registerArtwork(uint256 tokenId, address owner, bytes32 metadataHash, bytes32 nfcTagUidHash, address royaltyReceiver, uint96 royaltyBps)",
   "function transferOwnership(uint256 tokenId, address to)",
   "function bindNfcTag(uint256 tokenId, bytes32 nfcTagUidHash)",
+  "function registerWithProof(uint256 tokenId, address owner, bytes32 metadataHash, bytes32 nfcTagUidHash, address royaltyReceiver, uint96 royaltyBps, uint64 dayIndex, bytes32[] proof)",
   "error ArtworkAlreadyExists(uint256 tokenId)",
   "error UnknownArtwork(uint256 tokenId)",
   "error TagAlreadyBound(bytes32 nfcTagUidHash)",
   "error TagAlreadySet(uint256 tokenId, bytes32 existing)",
+  "error InvalidProof(bytes32 leaf)",
   "error DailyWriteCapReached(uint256 cap)",
 ]);
 
@@ -54,6 +56,29 @@ export const artworkRegisterPayload = z.object({
   royaltyBps: z.number().int().min(0).max(1000),
 });
 
+/**
+ * §14 lazy mint, as queued: which commitment to register from. The proof and
+ * day are read when the write is sent (lazy-mint-register.ts), because the
+ * day's root may not be anchored yet when the sale or bind is queued.
+ */
+export const artworkRegisterProofRef = z.object({
+  artworkId: z.string().optional(), // for the indexer
+  tokenId: uint,
+  commitmentId: z.string().min(1),
+});
+
+/** §14 lazy mint, resolved: the commitment's exact leaf fields, its day and its proof. */
+export const artworkRegisterProofPayload = z.object({
+  tokenId: uint,
+  owner: addr,
+  metadataHash: hex32,
+  nfcTagUidHash: hex32,
+  royaltyReceiver: addr,
+  royaltyBps: z.number().int().min(0).max(1000),
+  dayIndex: uint,
+  proof: z.array(hex32).max(64),
+});
+
 export const ownershipTransferPayload = z.object({
   tokenId: uint,
   to: addr,
@@ -64,7 +89,7 @@ export const nfcBindPayload = z.object({
   nfcTagUidHash: hex32,
 });
 
-export const OUTBOX_KINDS = ["settlement", "artwork_register", "ownership_transfer", "nfc_bind"] as const;
+export const OUTBOX_KINDS = ["settlement", "artwork_register", "artwork_register_proof", "ownership_transfer", "nfc_bind"] as const;
 export type OutboxKind = (typeof OUTBOX_KINDS)[number];
 
 export interface ContractAddresses {
@@ -75,7 +100,7 @@ export interface ContractAddresses {
 export type PreparedCall = {
   address: Address;
   abi: typeof registryAbi | typeof distributorAbi;
-  functionName: "registerArtwork" | "recordSettlement" | "transferOwnership" | "bindNfcTag";
+  functionName: "registerArtwork" | "registerWithProof" | "recordSettlement" | "transferOwnership" | "bindNfcTag";
   args: readonly unknown[];
   /** Revert names that mean "the chain already has this id" (success, not failure). */
   alreadyAppliedErrors: string[];
@@ -102,6 +127,26 @@ export function prepareCall(kind: string, payload: unknown, a: ContractAddresses
       abi: registryAbi,
       functionName: "registerArtwork",
       args: [p.tokenId, p.owner as Address, p.metadataHash as Hex, p.nfcTagUidHash as Hex, p.royaltyReceiver as Address, BigInt(p.royaltyBps)],
+      alreadyAppliedErrors: ["ArtworkAlreadyExists"],
+    };
+  }
+  if (kind === "artwork_register_proof") {
+    // Only the resolved form (lazy-mint-register.ts) can be sent; the queued ref is not a call.
+    const p = artworkRegisterProofPayload.parse(payload);
+    return {
+      address: a.artworkRegistry,
+      abi: registryAbi,
+      functionName: "registerWithProof",
+      args: [
+        p.tokenId,
+        p.owner as Address,
+        p.metadataHash as Hex,
+        p.nfcTagUidHash as Hex,
+        p.royaltyReceiver as Address,
+        BigInt(p.royaltyBps),
+        p.dayIndex,
+        p.proof as Hex[],
+      ],
       alreadyAppliedErrors: ["ArtworkAlreadyExists"],
     };
   }

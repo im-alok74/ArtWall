@@ -439,6 +439,17 @@ export async function createMintCommitment(artworkId: string): Promise<Result<{ 
     if (!/^0x[0-9a-fA-F]{40}$/.test(wallet) || /^0x0{40}$/.test(wallet)) {
       throw new PreconditionError("Connect a wallet before minting: it receives the token and your royalties.");
     }
+    // One v2 commitment per artwork: the registry has one token per artwork
+    // (tokenIdFor(artworkId)), so a second commitment, e.g. for another
+    // edition's certificate, could never be registered. Asking again returns
+    // the one that exists. Editions as separate tokens would need an
+    // edition-aware token id across every chain path; not done (see 0099).
+    const [existing] = await db
+      .select({ id: mintCommitments.id, leafHash: mintCommitments.leafHash })
+      .from(mintCommitments)
+      .where(and(eq(mintCommitments.artworkId, artId), eq(mintCommitments.leafVersion, 2)));
+    if (existing) return { id: existing.id, leafHash: existing.leafHash };
+
     const royaltyBps = (await getActiveCommissionPolicy("mint_royalty")).rateBps;
     // Bible §14 lazy mint, leaf_version 2: the exact leaf ArtworkRegistry.registerWithProof
     // rebuilds, so this commitment can later be registered on chain from its proof.

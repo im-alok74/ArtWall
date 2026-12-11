@@ -174,3 +174,17 @@ describe("daily write cap (§118)", () => {
     expect(nextUtcMidnight(new Date("2026-02-28T05:00:00Z")).toISOString()).toBe("2026-03-01T00:01:00.000Z");
   });
 });
+
+describe("not ready yet", () => {
+  it("waits without spending an attempt, however often it is tried", async () => {
+    const { NotReadyError } = await import("@/features/blockchain/outbox-core");
+    const s = new MemStore();
+    s.add("a");
+    const waiting = chain({ submit: async () => { throw new NotReadyError("root not anchored yet", 3_600_000); } });
+    const res = await runOutbox(s, waiting, T0, { maxAttempts: 2 });
+    expect(res.waiting).toBe(1);
+    expect(s.get("a")).toMatchObject({ status: "pending", attempts: 0, nextAttemptAt: later(3_600_000) });
+    for (let i = 1; i <= 5; i++) await runOutbox(s, waiting, later(i * 3_600_000), { maxAttempts: 2 });
+    expect(s.get("a")).toMatchObject({ status: "pending", attempts: 0 });
+  });
+});

@@ -1,0 +1,129 @@
+import { afterAll, describe, expect, it } from "vitest";
+
+import { actAs } from "@/test/db-setup";
+import { makeArtwork, makeProfile, makeUser, purgeTestData, q, tid } from "@/test/fixtures";
+import { createEdition, createMintCommitment, issueCertificate } from "@/features/coa/actions";
+import { buildMerkleTree, verifyMerkleProof } from "@/features/coa/merkle";
+import { computeLazyMintLeaf, ZERO_BYTES32 } from "@/features/coa/hash";
+import { committedRegisterWrite, resolveRegisterProof } from "@/features/blockchain/lazy-mint-register";
+import { NotReadyError } from "@/features/blockchain/outbox-core";
+import { tokenIdFor } from "@/features/blockchain/sale-chain";
+
+/**
+ * §14 against a real database: an artwork the artist committed to is
+ * registered on chain with exactly the committed values, from its anchored
+ * day root, and only one commitment can exist per artwork.
+ */
+const WALLET = "0x2222222222222222222222222222222222222222";
+const roots: string[] = [];
+
+afterAll(async () => {
+  await q(`update mint_commitments set merkle_root_id = null where merkle_root_id = any($1::text[])`, [roots]);
+  await q(`delete from merkle_roots where id = any($1::text[])`, [roots]);
+  await purgeTestData();
+});
+
+async function committedArtwork(artistId: string) {
+  const art = await makeArtwork(artistId);
+  const cert = await issueCertificate(art);
+  if (!cert.ok) throw new Error(cert.error);
+  const created = await createMintCommitment(art);
+  if (!created.ok) throw new Error(created.error);
+  return { art, commitmentId: created.data.id, leaf: created.data.leafHash };
+}
+
+describe("lazy mint registration (§14)", () => {
+  it("one commitment per artwork, even with several editions", async () => {
+    const artist = await makeUser();
+    await makeProfile(artist.id, { wallet: WALLET });
+    const art = await makeArtwork(artist.id);
+    actAs(artist);
+    const e1 = await createEdition({ artworkId: art, editionType: "limited", totalEditions: 2 });
+    if (!e1.ok) throw new Error(e1.error);
+    await issueCertificate(art, e1.data);
+    const first = await createMintCommitment(art);
+    const second = await createMintCommitment(art);
+    expect(first.ok && second.ok).toBe(true);
+    if (!first.ok || !second.ok) return;
+    expect(second.data.id).toBe(first.data.id);
+    // The database holds the line too.
+    await expect(
+      q(
+        `insert into mint_commitments (id, artwork_id, user_id, leaf_hash, leaf_version, token_id, metadata_hash, wallet_address)
+         values ($1, $2, $3, $4, 2, $5, $4, $6)`,
+        [tid("mint"), art, artist.id, `0x${"ef".repeat(32)}`, tokenIdFor(art), WALLET],
+      ),
+    ).rejects.toThrow(/mint_commitments_v2_artwork_uidx/);
+  });
+
+  it("registers from the anchored root with exactly the committed values, and waits until it is anchored", async () => {
+    const artist = await makeUser();
+    await makeProfile(artist.id, { wallet: WALLET });
+    actAs(artist);
+    const a = await committedArtwork(artist.id);
+    const b = await committedArtwork(artist.id); // a second leaf, so the proof is a real path
+
+    const verifierEnv = { MERKLE_VERIFIER_ADDRESS: `0x${"11".repeat(20)}` };
+    const query = (text: string, params: unknown[]) => q(text, params);
+    const write = await committedRegisterWrite(query, a.art, verifierEnv);
+    expect(write).toEqual({
+      idempotencyKey: `artwork:${tokenIdFor(a.art)}`,
+      kind: "artwork_register_proof",
+      payload: { artworkId: a.art, tokenId: tokenIdFor(a.art), commitmentId: a.commitmentId },
+    });
+
+    // Committed but not batched yet: the write waits.
+    await expect(resolveRegisterProof(write!.payload)).rejects.toBeInstanceOf(NotReadyError);
+
+    // Batch both into one verifier root for a day, as the merkle-root cron does.
+    const { root, proofs } = buildMerkleTree([a.leaf, b.leaf]);
+    const rootId = tid("mr");
+    roots.push(rootId);
+    const day = 20_000 + Math.floor(Math.random() * 10_000);
+    await q(`insert into merkle_roots (id, root_hash, leaf_count, status, anchor_target, day_index) values ($1, $2, 2, 'submitted', 'verifier', $3)`, [rootId, root, day]);
+    for (const c of [a, b]) {
+      await q(`update mint_commitments set status = 'committed', merkle_root_id = $2, merkle_proof = $3::jsonb where id = $1`, [
+        c.commitmentId,
+        rootId,
+        JSON.stringify(proofs.get(c.leaf.toLowerCase() as `0x${string}`)),
+      ]);
+    }
+    // Submitted, not confirmed: still waits.
+    await expect(resolveRegisterProof(write!.payload)).rejects.toBeInstanceOf(NotReadyError);
+
+    await q(`update merkle_roots set status = 'confirmed' where id = $1`, [rootId]);
+    const resolved = await resolveRegisterProof(write!.payload);
+    const [row] = await q<{ metadata_hash: string; erc2981_royalty_bps: number }>(
+      `select metadata_hash, erc2981_royalty_bps from mint_commitments where id = $1`,
+      [a.commitmentId],
+    );
+    // The registry will hold the artist's wallet, the certificate's metadata hash and the mint royalty.
+    expect(resolved).toMatchObject({
+      tokenId: BigInt(tokenIdFor(a.art)),
+      owner: WALLET,
+      royaltyReceiver: WALLET,
+      metadataHash: row.metadata_hash,
+      royaltyBps: Number(row.erc2981_royalty_bps),
+      nfcTagUidHash: ZERO_BYTES32,
+      dayIndex: BigInt(day),
+    });
+    const leaf = computeLazyMintLeaf({ ...resolved, tokenId: resolved.tokenId });
+    expect(leaf.toLowerCase()).toBe(a.leaf.toLowerCase());
+    expect(verifyMerkleProof(leaf, resolved.proof, root)).toBe(true);
+    expect(resolved.proof.length).toBeGreaterThan(0);
+  });
+
+  it("without MerkleVerifier, a committed artwork registers plainly but with the committed values; others are left to the caller", async () => {
+    const artist = await makeUser();
+    await makeProfile(artist.id, { wallet: WALLET });
+    actAs(artist);
+    const a = await committedArtwork(artist.id);
+    const query = (text: string, params: unknown[]) => q(text, params);
+    const w = await committedRegisterWrite(query, a.art, { MERKLE_VERIFIER_ADDRESS: "" });
+    expect(w?.kind).toBe("artwork_register");
+    expect(w?.payload).toMatchObject({ owner: WALLET, royaltyReceiver: WALLET });
+
+    const uncommitted = await makeArtwork(artist.id);
+    expect(await committedRegisterWrite(query, uncommitted, { MERKLE_VERIFIER_ADDRESS: "" })).toBeNull();
+  });
+});
