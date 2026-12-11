@@ -1,0 +1,180 @@
+# Laptop demo: every ArtWall flow on one machine
+
+One command sets up a complete, private copy of ArtWall on your laptop: a
+local database with sign-in, a local blockchain with all six contracts, and
+one demo account per role. Nothing in it touches production, the real Base
+Sepolia, Razorpay live keys, email, IPFS or Redis.
+
+## What you need
+
+| | |
+|---|---|
+| Docker Desktop | running. The demo starts only Postgres, Auth and the API gateway from Supabase, so it fits a 4 GB Docker VM. |
+| Node 22 + pnpm | as for normal development; run `pnpm install` once. |
+| Foundry (optional) | if `anvil` and `forge` are on your PATH they are used; otherwise the Foundry Docker image is pulled automatically. |
+| A browser wallet (for minting) | MetaMask or Rabby, with a test account imported (below). |
+
+## Commands
+
+```bash
+pnpm demo:up      # first time, and after pulling new migrations (safe to re-run)
+pnpm demo:dev     # starts the app on http://localhost:3000 plus the background jobs
+pnpm demo:down    # stop everything, keep the data
+pnpm demo:reset   # stop everything and wipe the demo data
+```
+
+`demo:up` does, in order: local Supabase (`supabase start -x realtime,storage-api,imgproxy,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor`),
+all migrations, a local Anvil chain (chain id **31337**, 2-second blocks, state
+kept in `.demo/`), `DeployAll.s.sol` (six contracts, addresses in
+`contracts/deployments/31337.json`), `apps/web/.env.development.local`, and
+the seed (22 accounts, 7 artworks covering the Bible's six paths, a WallOS
+venue, exhibitions, orders, a 3D virtual building).
+
+`demo:dev` runs `next dev` and, every 15 to 60 seconds, the same cron jobs the
+production scheduler runs: chain outbox (sends queued chain writes), chain
+indexer (reads events back into provenance), Merkle anchoring, demand
+aggregation and notifications.
+
+### Where the demo settings live
+
+`apps/web/.env.development.local` overrides `apps/web/.env` only under
+`pnpm dev`. It points the database and sign-in at the local Supabase, the
+chain at Anvil, and blanks Pinata, Resend, Upstash and any non-test Razorpay
+key. **Cloudinary is not overridden**: artwork images you upload during the
+demo go to the Cloudinary account in your `.env`. `pnpm demo:reset` deletes
+the file; your own `.env` is never edited.
+
+### Memory
+
+Docker has 3.8 GB on the laptop this was written for. If `supabase start`
+fails or Docker stops responding, close other containers first
+(`docker ps`), then run `pnpm demo:up` again.
+
+## Accounts
+
+Every account and its password is in `SEED-CREDENTIALS.md` at the repo root
+(gitignored, rewritten on every `demo:up`). The ones used below:
+
+| Role | Email |
+|---|---|
+| Artist, identity verified (A4) | artist.a4@artwall.test |
+| Artist, not verified (A0) | artist.a0@artwall.test |
+| First-time buyer | buyer.first@artwall.test |
+| Curator | curator@artwall.test |
+| Wall Manager (Amber Cafe venue) | wall.manager@artwall.test |
+| Super Admin | admin.super@artwall.test |
+| Compliance / identity review | admin.super@artwall.test (Super Admin passes every role check) |
+| Wall Network admin | admin.wallnetwork@artwall.test |
+| Blockchain admin | admin.blockchain@artwall.test |
+
+New sign-ups work too: email confirmation is off in the local Supabase.
+
+### Test wallet (local chain only)
+
+Import these Anvil development keys into a **separate** browser-wallet
+profile. They are public, published by Foundry, and only hold value on this
+local chain. Never send real funds to them.
+
+| Use | Address | Private key |
+|---|---|---|
+| Artist wallet | 0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65 | 0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a |
+| Buyer wallet | 0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc | 0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e872092edffba |
+
+Add the network: RPC `http://127.0.0.1:8545`, chain id `31337`, currency ETH.
+The app offers to switch the wallet to it.
+
+## Walkthrough
+
+Branch notes: steps marked *(branch X)* need that draft branch merged first.
+Everything else works on `main`.
+
+### 1. Visitor (signed out)
+
+| Step | Route | What you show |
+|---|---|---|
+| Home | `/` | Rails driven by the demand engine (seeded signals) |
+| Discover | `/discover` | Filters by category and price |
+| Artists | `/artists`, then an artist | Public profile, artist level badge (A0-A4) |
+| Artwork | `/artwork/<id>` from Discover | Separate trust badges: COA, blockchain, binding, exhibition. Price and owner follow the Bible's privacy masking |
+| Verify a certificate | `/verify/<hash>` (link on the artwork page) | Provenance timeline; on-chain status for minted ones |
+| Exhibitions | `/exhibitions`, then one | 3D view toggle |
+| Virtual building | `/virtual` | Walk the seeded 3D building |
+| Walls | `/walls` | Venues listed by Wall Managers |
+
+### 2. Artist
+
+Sign in as `artist.a4@artwall.test` (or sign up a new account and choose
+"Artist" on `/welcome`).
+
+| Step | Route | Click | Result |
+|---|---|---|---|
+| Profile | `/studio/onboarding`, `/studio/settings` | Edit, then Publish profile | Public at `/artist/<handle>` |
+| Identity (KYC) *(branch feat/artist-kyc-submission)* | `/studio/settings` > Identity verification | Choose document, upload a photo, Send for review | Status "with our team for review"; appears in the admin identity queue (step 5) |
+| Upload artwork | `/studio/artworks/new` | Image, title, price (Rs 500 to Rs 50,00,000), Public | Listed on `/discover` |
+| Certificate | `/studio/certificates` | Pick the work, tier (COA-0 to COA-3), Issue | `/verify/<hash>` page, PDF download |
+| Link wallet | `/studio/certificates` top panel | Connect the artist test wallet, sign the message | Wallet stored on the profile |
+| Mint the certificate *(branch fix/mint-from-studio)* | same card | Prepare to mint on-chain, then Mint, approve in the wallet | **On-chain:** `ArtwallCOA` mints an ERC-721 to the artist wallet (tokenURI carries the metadata). Card shows "Anchored on Local test chain (Anvil)". The work now counts as blockchain anchored |
+| Tag (QR) | `/studio/tags` | Create tag, bind to the work, print the QR | Scanning `/tag/<uid>` opens the artwork |
+| Exhibition, online *(branch fix/studio-exhibition-kind-and-end)* | `/studio/exhibitions` | Kind: Online, add works, Publish | Public on `/exhibitions` |
+| Exhibition, physical | same | Kind: On a physical wall | Publish is allowed only when every work is identity-verified, tag-bound and anchored (Bible rules 17-18); the card says what is missing |
+| End exhibition *(same branch)* | same | End exhibition | Works come off display and can be sold again |
+| Orders | `/studio/orders` | Accept, Mark shipped | Buyer sees the update |
+
+### 3. Buyer and the on-chain sale
+
+Sign in as `buyer.first@artwall.test`.
+
+| Step | Route | Click | Result |
+|---|---|---|---|
+| Seeded escrow order | `/orders` > the shipped order | Confirm delivery | Escrow released. **On-chain** within about 30 s: `ArtworkRegistry.registerArtwork` and `RevenueDistributor.recordSettlement` (plus `transferOwnership` if the buyer linked a wallet at `/orders/wallet`) |
+| Watch it land | sign in as admin.blockchain, `/physical-wall/admin/console/blockchain-admin/chain` | refresh | Rows go pending -> submitted -> confirmed, with tx hashes |
+| New purchase | `/artwork/<id>` > Add to cart > `/checkout` | Pay | Needs Razorpay **test** keys in `apps/web/.env`; without them checkout says payment is not switched on |
+| Offer | artwork page > Make an offer | min 50% of ask | Artist sees it at `/offers` |
+| Inquiry, like, follow | artwork page | | Artist inbox at `/studio/contacts` |
+
+### 4. Venue, wall and physical wall
+
+| Step | Who | Route | Result |
+|---|---|---|---|
+| Build the venue tree | admin.wallnetwork | `/physical-wall/admin/wallos` | Organization > venue > building > floor > room > wall > slot |
+| Grant a Wall Manager *(branch feat/wall-manager-grant)* | admin.wallnetwork | same page, pick a venue > Venue team | Grant by email; the manager gets that venue only |
+| Run the venue | wall.manager | `/wall-manager` | Venue details, listing on `/walls`, wall sizes, slot prices |
+| Book a wall slot | any artist | `/physical-wall/book` | Reserve, then pay at `/physical-wall/bookings` (or an admin marks it paid at `/physical-wall/admin/bookings`) |
+| Install and go live | admin / staff | `/physical-wall/ops` | Receive, checklist, Verify and go live; the slot QR opens the artwork at `/q/<token>` |
+| 3D placement | admin.wallnetwork | `/virtual/<id>` | Place an artwork on a virtual slot |
+
+### 5. Admin
+
+Sign in as `admin.super@artwall.test`: every admin page is open to the Super Admin.
+
+| Page | Route | What you show |
+|---|---|---|
+| Overview | `/physical-wall/admin` | Grid, install queue, stuck refunds |
+| Identity review | `/physical-wall/admin/identity` | View the document, Approve: the artist becomes identity verified |
+| Curators | `/physical-wall/admin/curators` | Approve the curator application from `/curator/apply` |
+| Moderation | `/physical-wall/admin/moderation` | Hide UGC, block an artwork |
+| Orders and payouts | `/physical-wall/admin/orders` | Mark delivered, refund, mark payout paid |
+| Ledger, revenue, audit | `/physical-wall/admin/ledger`, `/revenue`, `/audit` | Double-entry ledger, CSV export, every privileged action |
+| Roles | `/physical-wall/admin/roles` | Grant one of the 8 admin roles by email |
+| Blockchain | `/physical-wall/admin/console/blockchain-admin` and `/chain` | Merkle roots, chain-write queue and retry, indexer cursor |
+
+## Not in the demo yet
+
+These are in the Bible but not built, so do not promise them in a demo:
+venue owner sign-up and `/venue` dashboard, exhibition approval queue and the
+full install lifecycle for curated exhibitions, permanent slot QR, contract
+pause switch in the admin, royalty editing with admin approval (being built in
+the contracts work), gallery commission on certificate transfer, curator
+dashboard, logistics, and organic demand-triggered sales (seeded data shows
+the effect).
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `supabase start` fails | Docker running? Free memory, `pnpm demo:down`, retry. |
+| Sign-in says invalid credentials | Re-run `pnpm demo:up` (it rewrites `SEED-CREDENTIALS.md`). |
+| Chain writes stay `pending` | `pnpm demo:dev` must be running (it runs the jobs). Check `/physical-wall/admin/console/blockchain-admin/chain`. |
+| Mint fails with "wrong network" | Switch the wallet to chain 31337. |
+| Wallet says nonce too high after `demo:reset` | In the wallet, clear activity / reset the account. |
+| Contracts changed (new commits) | `pnpm demo:reset` then `pnpm demo:up` redeploys. |
