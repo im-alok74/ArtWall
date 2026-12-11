@@ -311,4 +311,25 @@ contract Phase1Test is Test {
         vm.expectRevert(RevenueDistributor.ZeroAddress.selector);
         rev.setRegistries(address(0), address(wall));
     }
+
+    /// Rule 29: every recorded settlement appends to the artwork's price
+    /// history (in paise), oldest first, and the wei history stays untouched.
+    function test_recordSettlement_appendsPaisePriceHistory() public {
+        _reg(1, 400);
+        vm.startPrank(operator);
+        rev.recordSettlement(keccak256("p1"), 1, 25_000_00, RevenueDistributor.SaleType.Primary, 0, _bps(2000, 8000, 0, 0, 0));
+        vm.warp(block.timestamp + 30 days);
+        rev.recordSettlement(keccak256("p2"), 1, 40_000_00, RevenueDistributor.SaleType.Secondary, 0, _bps(2000, 7600, 0, 0, 400));
+        vm.stopPrank();
+
+        RevenueDistributor.PricePoint[] memory h = rev.settlementPriceHistory(1);
+        assertEq(h.length, 2);
+        assertEq(h[0].amountMinor, 25_000_00);
+        assertEq(h[0].saleId, keccak256("p1"));
+        assertEq(uint8(h[0].saleType), uint8(RevenueDistributor.SaleType.Primary));
+        assertEq(h[1].amountMinor, 40_000_00);
+        assertEq(uint8(h[1].saleType), uint8(RevenueDistributor.SaleType.Secondary));
+        assertGt(h[1].at, h[0].at);
+        assertEq(rev.priceHistory(1).length, 0, "paise never mixed into the wei history");
+    }
 }

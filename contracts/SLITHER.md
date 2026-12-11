@@ -79,3 +79,14 @@ All fit comfortably in a block; on Base a settlement record is cents at typical 
 
 Aderyn (no install route: npm package 404, release downloads withdrawn) and an external audit are
 still outstanding.
+
+## Foundry invariants (registry and exhibitions)
+
+`test/RegistryExhibitionInvariant.t.sol` drives random sequences of register, transfer,
+bind, attest, schedule, activate, end, cancel, slot toggles and time jumps, and checks after
+every call: a tag hash binds to at most one artwork and that artwork records the same tag;
+ownership history never shrinks and ends with the current owner; at most one live
+exhibition per slot and per artwork, with the slot and artwork pointers matching the
+records; no exhibition ends before it starts. Runs with the repo's `[invariant]` settings
+(64 runs x depth 25) in `forge test`, so CI runs it on every push.
+

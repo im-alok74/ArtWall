@@ -100,6 +100,19 @@ contract RevenueDistributor is ArtwallUpgradeable, ReentrancyGuard {
     mapping(bytes32 => Settlement) private _settlements;
     uint256 public totalSettledMinor;
 
+    /// @notice Rule 29: immutable per-artwork price history of recorded
+    ///         settlements, in PAISE (the settlement unit). Kept separate from
+    ///         `_priceHistory`, which holds wei amounts from `distribute`, so
+    ///         the two units can never be mixed in one list. Appended storage.
+    struct PricePoint {
+        uint256 amountMinor;
+        uint64 at;
+        SaleType saleType;
+        bytes32 saleId;
+    }
+
+    mapping(uint256 => PricePoint[]) private _settlementPriceHistory;
+
     event SettlementRecorded(
         bytes32 indexed saleId, uint256 indexed artworkTokenId, uint256 amountMinor, SaleType saleType, uint256 wallSlotId
     );
@@ -206,7 +219,7 @@ contract RevenueDistributor is ArtwallUpgradeable, ReentrancyGuard {
         SaleType saleType,
         uint256 wallSlotId,
         SplitBps calldata bps
-    ) external whenNotPaused onlyOperator nonReentrant {
+    ) external whenNotPaused onlyOperator rateLimited nonReentrant {
         if (_distributions[saleId].exists || _settlements[saleId].exists) revert SaleAlreadyDistributed(saleId);
         if (amountMinor == 0) revert ZeroAmount();
         if (address(artworkRegistry) == address(0)) revert RegistriesNotSet();
@@ -240,10 +253,19 @@ contract RevenueDistributor is ArtwallUpgradeable, ReentrancyGuard {
             wallSlotId: wallSlotId,
             exists: true
         });
+        _settlementPriceHistory[artworkTokenId].push(
+            PricePoint({amountMinor: amountMinor, at: uint64(block.timestamp), saleType: saleType, saleId: saleId})
+        );
         totalSettledMinor += amountMinor;
         emit SettlementRecorded(saleId, artworkTokenId, amountMinor, saleType, wallSlotId);
 
         if (wallSlotId != 0) wallRegistry.recordSale(wallSlotId, amountMinor);
+    }
+
+    /// @notice Rule 29 price history of recorded settlements, in paise,
+    ///         oldest first. Append-only: no function removes or edits an entry.
+    function settlementPriceHistory(uint256 artworkTokenId) external view returns (PricePoint[] memory) {
+        return _settlementPriceHistory[artworkTokenId];
     }
 
     function getSettlement(bytes32 saleId) external view returns (Settlement memory) {

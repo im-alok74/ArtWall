@@ -120,7 +120,7 @@ contract WallRegistry is ArtwallUpgradeable {
 
     /// @notice Deactivate rather than delete — a retired slot's exhibition
     ///         records must keep resolving (rule 30).
-    function setSlotActive(uint256 slotId, bool active) external whenNotPaused onlyOperator {
+    function setSlotActive(uint256 slotId, bool active) external whenNotPaused onlyOperator rateLimited {
         Slot storage s = _requireSlot(slotId);
         s.active = active;
         emit SlotActiveUpdated(slotId, active);

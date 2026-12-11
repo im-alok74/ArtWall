@@ -23,6 +23,8 @@ import {ArtwallUpgradeable} from "../src/ArtwallUpgradeable.sol";
  *   ANCHOR_ADDRESS         - daily Merkle-root cron key
  *   MINT_SIGNER_ADDRESS    - ArtwallCOA voucher signer
  *   MAX_SALE_VALUE_WEI     - optional, default 0 (no cap)
+ *   DAILY_WRITE_CAP        - optional, default 500 operator writes per UTC day per contract
+ *                            (§118 rate cap; 0 is refused so a leaked operator key is always bounded)
  *
  * Run (testnet):
  *   forge script script/DeployAll.s.sol --rpc-url $BASE_SEPOLIA_RPC_URL --broadcast --verify -vvv
@@ -38,6 +40,10 @@ contract DeployAll is Script {
         ArtwallCOA coa;
     }
 
+    /// @notice §118 rate cap applied to every proxied contract at deploy time.
+    ///         The Safe can raise it later with setDailyWriteCap.
+    uint256 public dailyWriteCap = 500;
+
     function run() external returns (Deployed memory d) {
         uint256 key = vm.envUint("DEPLOYER_PRIVATE_KEY");
         address deployer = vm.addr(key);
@@ -46,6 +52,7 @@ contract DeployAll is Script {
         address anchor = vm.envAddress("ANCHOR_ADDRESS");
         address signer = vm.envAddress("MINT_SIGNER_ADDRESS");
         uint256 maxSale = vm.envOr("MAX_SALE_VALUE_WEI", uint256(0));
+        dailyWriteCap = vm.envOr("DAILY_WRITE_CAP", uint256(500));
 
         vm.startBroadcast(key);
         d = deployAll(deployer, finalAdmin, operator, anchor, signer, maxSale);
@@ -91,6 +98,14 @@ contract DeployAll is Script {
         d.revenue.setRegistries(address(d.artwork), address(d.wall));
         d.artwork.setMerkleVerifier(address(d.merkle));
 
+        // §118: bound what a leaked operator key can write per day, from block one.
+        require(dailyWriteCap != 0, "daily write cap must be nonzero");
+        d.artwork.setDailyWriteCap(dailyWriteCap);
+        d.wall.setDailyWriteCap(dailyWriteCap);
+        d.merkle.setDailyWriteCap(dailyWriteCap);
+        d.revenue.setDailyWriteCap(dailyWriteCap);
+        d.exhibition.setDailyWriteCap(dailyWriteCap);
+
         // Hand-over: final admin gets admin+pauser, deployer renounces both.
         if (finalAdmin != deployer) {
             _handOver(ArtwallUpgradeable(address(d.artwork)), deployer, finalAdmin);
@@ -114,6 +129,7 @@ contract DeployAll is Script {
             require(all[i].hasRole(all[i].DEFAULT_ADMIN_ROLE(), finalAdmin), "final admin missing");
             require(all[i].hasRole(all[i].PAUSER_ROLE(), finalAdmin), "final pauser missing");
             require(!all[i].paused(), "paused after deploy");
+            require(all[i].dailyWriteCap() != 0, "daily write cap not set");
         }
         require(d.artwork.hasRole(d.artwork.OPERATOR_ROLE(), operator), "operator role");
         require(d.merkle.hasRole(d.merkle.ANCHOR_ROLE(), anchor), "anchor role");

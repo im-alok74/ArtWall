@@ -92,8 +92,9 @@ Then discard `DEPLOYER_PRIVATE_KEY`.
 
 ## 5. Optional hardening before wiring the app
 
-- `cast send <each proxy> "setDailyWriteCap(uint256)" 500` from the admin (Safe):
-  a leaked operator key can then write at most 500 records a day.
+- `DeployAll` already sets `dailyWriteCap` to 500 on every proxy (`DAILY_WRITE_CAP` to
+  change it; 0 is refused), so a leaked operator key can write at most that many records
+  a day per contract. The Safe raises it with `setDailyWriteCap(uint256)` if real volume needs more.
 - `cast send <RevenueDistributor> "setMaxSaleValue(uint256)" ...` only matters for
   the payable `distribute`, which the app does not use.
 
@@ -211,8 +212,10 @@ nothing, reports `reorgAt` on every run and alerts the admins. To resume:
   copy). There is no buyer-facing screen for it yet, only the API and the artist panel. A transfer has
   no on-chain "already applied" revert, so it relies on the idempotency key alone. Run end to end on a
   local Anvil with the real contracts (register, transfer, settle, then indexed as `transferred`).
-- Slither, a 10,000-call Echidna run, a manual upgrade-layout diff and a gas table are in
-  `contracts/SLITHER.md`. Aderyn, the 100,000-call Echidna run and an external audit are not done.
+- Slither, the Echidna runs (10,000 calls, then the 100,000-call run recorded on 2026-12-09:
+  100,020 calls, all 5 properties passing), a manual upgrade-layout diff and a gas table are in
+  `contracts/SLITHER.md`. Foundry invariants for the registry and exhibitions are in
+  `contracts/test/RegistryExhibitionInvariant.t.sol`. Aderyn and an external audit are not done.
 - This runbook has not been executed against Base Sepolia. The commands match
   what ran on a local Anvil node; the testnet-specific parts (explorer
   verification, Safe, faucet) are untested.
