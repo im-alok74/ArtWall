@@ -93,6 +93,7 @@ contract ArtworkRegistry is ArtwallUpgradeable, IERC2981 {
     error UnknownArtwork(uint256 tokenId);
     error RoyaltyAboveCap(uint96 bps);
     error TagAlreadyBound(bytes32 nfcTagUidHash);
+    error TagAlreadySet(uint256 tokenId, bytes32 existing);
     error ZeroAddress();
     error ZeroTokenId();
     error NotActive(uint256 tokenId, Status status);
@@ -194,7 +195,8 @@ contract ArtworkRegistry is ArtwallUpgradeable, IERC2981 {
         Artwork storage a = _artworks[tokenId];
         if (!a.exists) revert UnknownArtwork(tokenId);
         require(nfcTagUidHash != bytes32(0), "tag hash is zero");
-        require(a.nfcTagUidHash == bytes32(0), "tag already set");
+        // Carries the stored hash so a gateway resubmitting after a lost receipt can tell "already done" from "different tag".
+        if (a.nfcTagUidHash != bytes32(0)) revert TagAlreadySet(tokenId, a.nfcTagUidHash);
         if (artworkByNfcTagHash[nfcTagUidHash] != 0) revert TagAlreadyBound(nfcTagUidHash);
         a.nfcTagUidHash = nfcTagUidHash;
         artworkByNfcTagHash[nfcTagUidHash] = tokenId;

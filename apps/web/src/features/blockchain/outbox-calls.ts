@@ -14,6 +14,7 @@ export const registryAbi = parseAbi([
   "error ArtworkAlreadyExists(uint256 tokenId)",
   "error UnknownArtwork(uint256 tokenId)",
   "error TagAlreadyBound(bytes32 nfcTagUidHash)",
+  "error TagAlreadySet(uint256 tokenId, bytes32 existing)",
 ]);
 
 export const distributorAbi = parseAbi([
@@ -76,6 +77,8 @@ export type PreparedCall = {
   args: readonly unknown[];
   /** Revert names that mean "the chain already has this id" (success, not failure). */
   alreadyAppliedErrors: string[];
+  /** For a revert that means success only with particular arguments. */
+  appliedByRevert?: (err: unknown) => boolean;
 };
 
 /** Throws a ZodError on a bad payload: the caller dead-letters it, it can never succeed. */
@@ -107,22 +110,36 @@ export function prepareCall(kind: string, payload: unknown, a: ContractAddresses
   }
   if (kind === "nfc_bind") {
     const p = nfcBindPayload.parse(payload);
-    // The contract accepts one tag per artwork, ever. Its revert for that is a plain string, so a resubmit after a lost receipt dead-letters for an admin to check.
-    return { address: a.artworkRegistry, abi: registryAbi, functionName: "bindNfcTag", args: [p.tokenId, p.nfcTagUidHash as Hex], alreadyAppliedErrors: [] };
+    return {
+      address: a.artworkRegistry,
+      abi: registryAbi,
+      functionName: "bindNfcTag",
+      args: [p.tokenId, p.nfcTagUidHash as Hex],
+      alreadyAppliedErrors: [],
+      // One tag per artwork, ever: "already set" is our own earlier write only if the stored hash is this one.
+      appliedByRevert: (err) => {
+        const r = revertData(err);
+        return r?.name === "TagAlreadySet" && String(r.args?.[1]).toLowerCase() === p.nfcTagUidHash.toLowerCase();
+      },
+    };
   }
   throw new Error(`unknown outbox kind: ${kind}`);
 }
 
-/** viem wraps a custom-error revert in a cause chain; find its errorName. */
-export function revertName(err: unknown): string | null {
+/** viem wraps a custom-error revert in a cause chain; find its errorName and arguments. */
+export function revertData(err: unknown): { name: string; args?: readonly unknown[] } | null {
   let e: unknown = err;
   for (let i = 0; i < 8 && e && typeof e === "object"; i++) {
-    const o = e as { data?: { errorName?: string }; errorName?: string; cause?: unknown };
+    const o = e as { data?: { errorName?: string; args?: readonly unknown[] }; errorName?: string; args?: readonly unknown[]; cause?: unknown };
     const name = o.data?.errorName ?? o.errorName;
-    if (typeof name === "string") return name;
+    if (typeof name === "string") return { name, args: o.data?.args ?? o.args };
     e = o.cause;
   }
   return null;
+}
+
+export function revertName(err: unknown): string | null {
+  return revertData(err)?.name ?? null;
 }
 
 export function isAlreadyApplied(err: unknown, names: string[]): boolean {

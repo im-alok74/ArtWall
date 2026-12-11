@@ -156,11 +156,18 @@ its place in `chain_index_cursor`, and re-reading a block inserts nothing (uniqu
 
 ### NFC tags
 
+Set `CHAIN_NFC_HASH_KEY` (32+ random characters, e.g. `openssl rand -hex 32`) wherever
+`CHAIN_OUTBOX_ENABLED=true`; without it, binding an NFC tag fails. Keep it with the other secrets and
+do not rotate it: the chain holds HMACs made with it.
+
 Binding an NFC tag in Studio queues the artwork's registration (if not already queued) and an
-`nfc_bind` write with the hash of the chip UID. QR tags are never sent. **On chain this is permanent:**
-the contract accepts one tag per artwork and one artwork per tag, so unbinding or moving a tag in the
-app does not change the chain; such a second write ends up `dead` on the Chain writes page. Tags bound
-before the outbox was switched on are not back-filled.
+`nfc_bind` write with an HMAC of the chip UID. QR tags are never sent. **On chain this is permanent:**
+the contract accepts one tag per artwork and one artwork per tag, and unbinding in the app changes
+nothing there. Binding a *different* tag to an artwork that already has one queues its own write and
+alerts the admins; the chain rejects it (`TagAlreadySet`), so it ends up `dead` on the Chain writes
+page and the app and chain disagree until the contract can replace a tag. Moving a tag to another
+artwork ends `dead` too (`TagAlreadyBound`), without an alert. Tags bound before the outbox was
+switched on are not back-filled.
 
 ## 8. Stop / roll back
 

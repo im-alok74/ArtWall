@@ -53,7 +53,17 @@ Two places where the boundary is easy to get wrong:
 
 - **NFC tags.** `ArtworkRegistry` stores `nfcTagUidHash`, never the uid. The
   uid is a physical authentication secret; publishing it on a public chain
-  would let anyone clone a tag's claimed identity.
+  would let anyone clone a tag's claimed identity. A plain hash is not enough:
+  an NTAG424 uid is 7 bytes with a known vendor byte (about 2^48 guesses). The
+  app commits `HMAC-SHA256(CHAIN_NFC_HASH_KEY, "artwall:nfc:v2:" + uid)`, with
+  the uid as 14 lowercase hex characters. The key stays server-side; losing or
+  changing it means existing commitments can no longer be matched to a chip.
+  A tag is set once per artwork (`TagAlreadySet(tokenId, existing)`); replacing
+  one (rule 15) is not supported by the contract yet.
+- **Royalty receiver (open, fix before any NFT trading).** The app registers
+  ERC-2981 `royaltyReceiver` as the artist's pseudonym address, derived from
+  their user id. Nobody holds its key, so royalties a marketplace sent there
+  would be lost. Set a real receiver (`setRoyalty`, admin only) first.
 - **Venues.** `WallRegistry.venueId` is a `bytes32` commitment to the off-chain
   venue uuid. The chain needs to tell one venue's slots from another's; it does
   not need the venue's address, licence or contract terms.
