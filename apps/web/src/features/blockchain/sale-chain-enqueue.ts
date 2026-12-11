@@ -56,23 +56,49 @@ export async function enqueueNfcBindChainWrites(client: PoolClient, artworkId: s
   return null;
 }
 
+interface ItemRow {
+  id: string; artwork_id: string; seller_id: string; title_snapshot: string;
+  unit_price_paise: number; platform_fee_paise: number; curator_fee_paise: number; facilitator_fee_paise: number;
+}
+
+const ITEM_COLUMNS = `id, artwork_id, seller_id, title_snapshot, unit_price_paise, platform_fee_paise, curator_fee_paise, facilitator_fee_paise`;
+
+/** The artwork's registration (committed values if the artist committed, §14) and, unless `settleWithCuratorFeePaise` is null, its settlement with that curator fee. */
+async function enqueueItemWrites(client: PoolClient, r: ItemRow, settleWithCuratorFeePaise: number | null): Promise<number> {
+  const query = (text: string, params: unknown[]) => client.query(text, params).then((res) => res.rows);
+  const item: SaleItem = {
+    orderItemId: r.id, artworkId: r.artwork_id, sellerId: r.seller_id, title: r.title_snapshot,
+    unitPricePaise: Number(r.unit_price_paise), platformFeePaise: Number(r.platform_fee_paise),
+    curatorFeePaise: settleWithCuratorFeePaise ?? Number(r.curator_fee_paise),
+  };
+  // §14: an artwork the artist committed to registers with the committed values (and proof), not pseudonym defaults.
+  const committed = await committedRegisterWrite(query, r.artwork_id);
+  // 0110: an admin-approved royalty for this artwork, else the default.
+  const royalty = await royaltyForRegistration(query, r.artwork_id, defaultRoyaltyBps());
+  let n = 0;
+  for (const w of buildSaleChainWrites(item, royalty.royaltyBps, royalty.receiverAddress)) {
+    if (w.kind === "settlement" && settleWithCuratorFeePaise === null) continue;
+    await enqueueChainWrite(query, w.kind === "artwork_register" && committed ? committed : w);
+    n++;
+  }
+  return n;
+}
+
 /**
  * Queue the chain writes for a released seller order. Runs inside the release
  * transaction, so the money release and its chain record commit or roll back
  * together. Re-running (a replayed release) is a no-op: the idempotency keys
  * are the on-chain ids.
+ *
+ * §A15, rule 29: a work with a consigning gallery is not settled here. Its
+ * gallery commission is still held, so the chain must not say the gallery was
+ * paid yet: enqueueFacilitatorSettlement records the settlement once the
+ * commission is paid (gallery share in curatorBps) or returned (to the artist).
  */
 export async function enqueueSaleChainWrites(client: PoolClient, sellerOrderId: string): Promise<number> {
   if (!chainOutboxEnabled()) return 0;
-  const royaltyBps = defaultRoyaltyBps();
-  const { rows } = await client.query<{
-    id: string; artwork_id: string; seller_id: string; title_snapshot: string;
-    unit_price_paise: number; platform_fee_paise: number; curator_fee_paise: number;
-  }>(
-    // §A15: the settlement's curator slot carries the gallery's commission too (it is held off chain until the transfer confirms).
-    `select id, artwork_id, seller_id, title_snapshot, unit_price_paise, platform_fee_paise,
-            curator_fee_paise + facilitator_fee_paise as curator_fee_paise
-     from order_items where seller_order_id = $1 and artwork_id is not null order by id`,
+  const { rows } = await client.query<ItemRow>(
+    `select ${ITEM_COLUMNS} from order_items where seller_order_id = $1 and artwork_id is not null order by id`,
     [sellerOrderId],
   );
   const query = (text: string, params: unknown[]) => client.query(text, params).then((r) => r.rows);
@@ -88,22 +114,27 @@ export async function enqueueSaleChainWrites(client: PoolClient, sellerOrderId: 
   const buyerWallet = w[0]?.wallet_address ?? null;
   let n = 0;
   for (const r of rows) {
-    const item: SaleItem = {
-      orderItemId: r.id, artworkId: r.artwork_id, sellerId: r.seller_id, title: r.title_snapshot,
-      unitPricePaise: Number(r.unit_price_paise), platformFeePaise: Number(r.platform_fee_paise), curatorFeePaise: Number(r.curator_fee_paise),
-    };
-    // §14: an artwork the artist committed to registers with the committed values (and proof), not pseudonym defaults.
-    const committed = await committedRegisterWrite(query, r.artwork_id);
-    // 0110: an admin-approved royalty for this artwork, else the default.
-    const royalty = await royaltyForRegistration(query, r.artwork_id, royaltyBps);
-    for (const w of buildSaleChainWrites(item, royalty.royaltyBps, royalty.receiverAddress)) {
-      await enqueueChainWrite(query, w.kind === "artwork_register" && committed ? committed : w);
-      n++;
-    }
+    const held = Number(r.facilitator_fee_paise) > 0;
+    n += await enqueueItemWrites(client, r, held ? null : Number(r.curator_fee_paise));
     if (buyerWallet) {
       await enqueueChainWrite(query, buildTransferWrite(r.id, r.artwork_id, buyerWallet));
       n++;
     }
   }
   return n;
+}
+
+/**
+ * §A15: record a consigned work's settlement once its gallery commission is
+ * decided. Paid: the gallery's fee goes in the curator slot. Returned: it is the
+ * artist's, so the artist takes it as the remainder. Inside the transaction that
+ * resolves the commission.
+ */
+export async function enqueueFacilitatorSettlement(client: PoolClient, orderItemId: string, outcome: "paid" | "returned"): Promise<number> {
+  if (!chainOutboxEnabled()) return 0;
+  const { rows } = await client.query<ItemRow>(`select ${ITEM_COLUMNS} from order_items where id = $1 and artwork_id is not null`, [orderItemId]);
+  const r = rows[0];
+  if (!r) return 0;
+  const curator = Number(r.curator_fee_paise) + (outcome === "paid" ? Number(r.facilitator_fee_paise) : 0);
+  return enqueueItemWrites(client, r, curator);
 }

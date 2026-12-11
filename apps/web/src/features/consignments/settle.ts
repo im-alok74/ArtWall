@@ -2,6 +2,7 @@ import "server-only";
 
 import type { PoolClient } from "pg";
 
+import { enqueueFacilitatorSettlement } from "@/features/blockchain/sale-chain-enqueue";
 import { writeLedger } from "@/features/orders/escrow";
 import { inTransaction, newId } from "@/features/physical-wall/actions/shared";
 import { alertAdmins } from "@/features/physical-wall/notifications";
@@ -20,6 +21,9 @@ import { pool } from "@/lib/db/index";
  *
  * No buyer wallet means no transfer: the commission stays held (never paid,
  * never silently dropped) until a transfer confirms or Finance decides.
+ *
+ * The sale's on-chain settlement is queued only when the commission is decided
+ * (rule 29), so the chain never says the gallery was paid when it was not.
  */
 
 export type ResolveOutcome = "done" | "not-held" | "payout-closed";
@@ -100,6 +104,8 @@ async function resolve(
       where id = $1`,
     [c.id, toGallery ? "paid" : "returned", via.kind, via.kind === "admin" ? via.actorId : null, via.kind === "admin" ? via.note : null]
   );
+  // Rule 29: only now does the chain record this sale's split, as it was actually paid.
+  await enqueueFacilitatorSettlement(client, c.order_item_id, toGallery ? "paid" : "returned");
   return "done";
 }
 

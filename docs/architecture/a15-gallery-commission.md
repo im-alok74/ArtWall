@@ -1,6 +1,6 @@
 # Gallery commission on certificate transfer (Bible §A15)
 
-Status: built (migration 0113), on Alok's decision of 2026-12-11 to build the recommended option.
+Status: built (migration 0114), on Alok's decision of 2026-12-11 to build the recommended option.
 
 ## The rule
 
@@ -43,8 +43,10 @@ Ledger rows always sum to zero (same convention as `features/orders/escrow.ts`):
 | Finance returns | -amount `facilitator_commission_held`; +amount `escrow_release_artist` (`artist_return` payout) |
 
 A partial refund before release shrinks the gallery's part pro-rata, like the platform and
-curator fees (`splitRelease`). On chain, the settlement's `curatorBps` slot carries the
-gallery's fee too, so the on-chain split matches the order.
+curator fees (`splitRelease`). On chain (rule 29), a consigned work is registered at release
+but its settlement is queued only when the commission is decided: paid, with the gallery's fee
+in `curatorBps`; returned, with it in the artist's share. Works with no gallery still settle at
+release.
 
 ## Where things are
 

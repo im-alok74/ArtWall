@@ -1,4 +1,4 @@
--- 0113: gallery commission on certificate transfer (Bible §A15).
+-- 0114: gallery commission on certificate transfer (Bible §A15).
 --
 -- A gallery (an active curator) earns commission on a sale only when it is
 -- recorded as the facilitator AND the certificate actually transfers to the

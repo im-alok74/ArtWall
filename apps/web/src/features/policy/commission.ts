@@ -36,7 +36,7 @@ export type CommissionKind =
   | "mint_royalty"
   | "platform_commission"
   | "venue_revenue_share"
-  // 0113 (§A15): the most a consignment / a gallery representation may take on a primary sale.
+  // 0114 (§A15): the most a consignment / a gallery representation may take on a primary sale.
   | "consignment_commission"
   | "gallery_commission";
 

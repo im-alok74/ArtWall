@@ -456,7 +456,7 @@ condition photos, private business data.
 | Cloudflare R2 | Cloudinary |
 | `/explore` | `/discover` |
 | Polygon zkEVM for certificates and all contracts (§10, §14, §19) | Base (Sepolia, then mainnet 8453): zkEVM was sunset on 3 July 2026. The ₹499 path keeps its stored value `polygon` but is labelled "On-chain certificate" and recorded on Base |
-| Gallery/curator commission only on certificate transfer (§A15) | Built for galleries (consignments, 0113): held at escrow release, paid when the transfer confirms, Finance decides when there is no wallet. A curator who adds a non-consigned work to a public collection still earns the curator-collection share at release, as before (Alok, 2026-12-11). See docs/architecture/a15-gallery-commission.md |
+| Gallery/curator commission only on certificate transfer (§A15) | Built for galleries (consignments, 0114): held at escrow release, paid when the transfer confirms, Finance decides when there is no wallet. A curator who adds a non-consigned work to a public collection still earns the curator-collection share at release, as before (Alok, 2026-12-11). See docs/architecture/a15-gallery-commission.md |
 
 **These are real divergences, not errors to "fix" blindly.** The Bible's *rules* (policy,
 eligibility, invariants, privacy, security) are binding. Its *infrastructure choices* were made

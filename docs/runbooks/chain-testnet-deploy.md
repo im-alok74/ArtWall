@@ -277,7 +277,7 @@ Moving a tag to another artwork also ends `dead` (`TagAlreadyBound`) and now ale
 moves on chain; if it really belongs to the second artwork, that artwork needs a new chip. Tags
 bound before the outbox was switched on are not back-filled.
 
-### Gallery commission (§A15, migration 0113)
+### Gallery commission (§A15, migration 0114)
 
 A sale of a consigned work holds the gallery's commission at escrow release. Check it on the
 Finance Admin console > **Gallery commissions**. With the buyer's wallet linked, the release

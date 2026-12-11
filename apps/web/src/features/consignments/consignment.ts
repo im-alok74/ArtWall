@@ -4,7 +4,7 @@ import { z } from "zod";
  * Bible §A15: a gallery earns commission on a sale only when it is recorded as
  * the facilitator and the certificate actually transfers to the buyer. The
  * facilitator comes from a consignment the gallery recorded and the artist
- * confirmed (0113), never from the path the buyer took to the work.
+ * confirmed (0114), never from the path the buyer took to the work.
  *
  * Pure: schemas, the rate rule and SQL fragments. No I/O here.
  */

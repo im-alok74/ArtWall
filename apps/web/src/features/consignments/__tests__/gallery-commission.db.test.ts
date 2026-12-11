@@ -1,9 +1,10 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { actAs, type TestUser } from "@/test/db-setup";
 import { grantTestAdminRole, makeArtwork, makeProfile, makeUser, purgeTestData, q, tid } from "@/test/fixtures";
 import { endConsignment, proposeConsignment, resolveGalleryCommission, respondToConsignment } from "@/features/consignments/actions";
 import { settleFacilitatorCommissions } from "@/features/consignments/settle";
+import { saleIdFor, tokenIdFor } from "@/features/blockchain/sale-chain";
 import { loadCart } from "@/features/orders/cart";
 import { createPendingOrder } from "@/features/orders/checkout";
 import { captureSellerOrderEscrow, releaseSellerOrderEscrow } from "@/features/orders/escrow";
@@ -69,6 +70,20 @@ async function buyAndRelease(buyer: TestUser, artId: string, curatorUserId: stri
   );
   return { so, item };
 }
+
+/** Chain writes on, as in production; nothing is sent (no worker runs in the test). */
+function chainOn() {
+  vi.stubEnv("CHAIN_OUTBOX_ENABLED", "true");
+  vi.stubEnv("CHAIN_NFC_HASH_KEY", "k".repeat(32));
+  vi.stubEnv("MERKLE_VERIFIER_ADDRESS", "");
+}
+const settlementBps = async (orderItemId: string) =>
+  (await q<{ payload: { bps: { platformBps: number; curatorBps: number; artistBps: number } } }>(
+    `select payload from chain_outbox where idempotency_key = $1`,
+    [`sale:${saleIdFor(orderItemId)}`]
+  ))[0]?.payload.bps ?? null;
+const clearChain = (artId: string, itemId: string) =>
+  q(`delete from chain_outbox where idempotency_key = any($1::text[])`, [[`artwork:${tokenIdFor(artId)}`, `sale:${saleIdFor(itemId)}`, `transfer:${itemId}`]]);
 
 const ledgerNet = async (like: string) =>
   Number(
@@ -151,42 +166,65 @@ describe("gallery commission is paid only on certificate transfer (§A15)", () =
     const g = await gallery();
     await consign(g, a);
     const buyer = await makeUser();
+    chainOn();
     const { so, item } = await buyAndRelease(buyer, a.art);
-    expect(item.facilitator_fee_paise).toBe(15_000);
+    try {
+      expect(item.facilitator_fee_paise).toBe(15_000);
+      // Rule 29: the work is registered, but its settlement waits until the commission is decided.
+      expect(await q(`select 1 from chain_outbox where idempotency_key = $1`, [`artwork:${tokenIdFor(a.art)}`])).toHaveLength(1);
+      expect(await settlementBps(item.id)).toBeNull();
 
-    const [held] = await q<{ id: string; status: string; amount_paise: number }>(`select id, status, amount_paise from facilitator_commissions where order_item_id = $1`, [item.id]);
-    expect(held).toMatchObject({ status: "held", amount_paise: 15_000 });
-    // The artist is paid their share now; the gallery is not paid yet.
-    const payouts = await q<{ payee_kind: string; payee_user_id: string; amount_paise: number }>(
-      `select payee_kind, payee_user_id, amount_paise from payouts where seller_order_id = $1 order by payee_kind`,
-      [so.id]
-    );
-    expect(payouts).toEqual([{ payee_kind: "artist", payee_user_id: a.user.id, amount_paise: so.total_paise - so.platform_fee_paise - 15_000 }]);
-    const [hold] = await q<{ id: string }>(`select id from escrow_holds where seller_order_id = $1`, [so.id]);
-    expect(await ledgerNet(`escrow:${hold.id}:%`)).toBe(0); // capture and release each balance, the gallery's hold included
-    expect(Number((await q<{ s: string }>(`select coalesce(sum(amount_paise), 0)::text as s from escrow_releases where escrow_hold_id = $1`, [hold.id]))[0].s)).toBe(so.total_paise);
+      const [held] = await q<{ id: string; status: string; amount_paise: number }>(`select id, status, amount_paise from facilitator_commissions where order_item_id = $1`, [item.id]);
+      expect(held).toMatchObject({ status: "held", amount_paise: 15_000 });
+      // The artist is paid their share now; the gallery is not paid yet.
+      const payouts = await q<{ payee_kind: string; payee_user_id: string; amount_paise: number }>(
+        `select payee_kind, payee_user_id, amount_paise from payouts where seller_order_id = $1 order by payee_kind`,
+        [so.id]
+      );
+      expect(payouts).toEqual([{ payee_kind: "artist", payee_user_id: a.user.id, amount_paise: so.total_paise - so.platform_fee_paise - 15_000 }]);
+      const [hold] = await q<{ id: string }>(`select id from escrow_holds where seller_order_id = $1`, [so.id]);
+      expect(await ledgerNet(`escrow:${hold.id}:%`)).toBe(0); // capture and release each balance, the gallery's hold included
+      expect(Number((await q<{ s: string }>(`select coalesce(sum(amount_paise), 0)::text as s from escrow_releases where escrow_hold_id = $1`, [hold.id]))[0].s)).toBe(so.total_paise);
 
-    // No transfer queued (the buyer has no wallet): the daily run leaves it held.
-    await settleFacilitatorCommissions();
-    expect((await q<{ status: string }>(`select status from facilitator_commissions where id = $1`, [held.id]))[0].status).toBe("held");
+      // No transfer queued (the buyer has no wallet): the daily run leaves it held.
+      await settleFacilitatorCommissions();
+      expect((await q<{ status: string }>(`select status from facilitator_commissions where id = $1`, [held.id]))[0].status).toBe("held");
 
-    // Queued but not confirmed: still held.
-    const key = `transfer:${item.id}`;
-    await q(`insert into chain_outbox (id, idempotency_key, kind, payload, status) values ($1, $2, 'ownership_transfer', '{}'::jsonb, 'submitted')`, [tid("cob"), key]);
-    await settleFacilitatorCommissions();
-    expect((await q<{ status: string }>(`select status from facilitator_commissions where id = $1`, [held.id]))[0].status).toBe("held");
+      // Queued but not confirmed: still held.
+      const key = `transfer:${item.id}`;
+      await q(`insert into chain_outbox (id, idempotency_key, kind, payload, status) values ($1, $2, 'ownership_transfer', '{}'::jsonb, 'submitted')`, [tid("cob"), key]);
+      await settleFacilitatorCommissions();
+      expect((await q<{ status: string }>(`select status from facilitator_commissions where id = $1`, [held.id]))[0].status).toBe("held");
 
-    // Confirmed on chain: paid, once.
-    await q(`update chain_outbox set status = 'confirmed', confirmed_at = now() where idempotency_key = $1`, [key]);
-    const r = await settleFacilitatorCommissions();
-    expect(r.paid).toBeGreaterThanOrEqual(1);
-    await settleFacilitatorCommissions();
-    expect((await q(`select 1 from facilitator_commissions where id = $1 and status = 'paid' and resolved_via = 'transfer'`, [held.id]))).toHaveLength(1);
-    expect(await q<{ amount_paise: number }>(`select amount_paise from payouts where seller_order_id = $1 and payee_kind = 'gallery' and payee_user_id = $2`, [so.id, g.id])).toEqual([
-      { amount_paise: 15_000 },
-    ]);
-    expect(await ledgerNet(`facilitator:${held.id}:%`)).toBe(0);
-    await q(`delete from chain_outbox where idempotency_key = $1`, [key]);
+      // Confirmed on chain: paid, once.
+      await q(`update chain_outbox set status = 'confirmed', confirmed_at = now() where idempotency_key = $1`, [key]);
+      const r = await settleFacilitatorCommissions();
+      expect(r.paid).toBeGreaterThanOrEqual(1);
+      await settleFacilitatorCommissions();
+      expect((await q(`select 1 from facilitator_commissions where id = $1 and status = 'paid' and resolved_via = 'transfer'`, [held.id]))).toHaveLength(1);
+      expect(await q<{ amount_paise: number }>(`select amount_paise from payouts where seller_order_id = $1 and payee_kind = 'gallery' and payee_user_id = $2`, [so.id, g.id])).toEqual([
+        { amount_paise: 15_000 },
+      ]);
+      expect(await ledgerNet(`facilitator:${held.id}:%`)).toBe(0);
+      // Paid: the settlement now goes on chain with the gallery's 15% in the curator slot.
+      expect(await settlementBps(item.id)).toMatchObject({ platformBps: 500, curatorBps: 1500, artistBps: 8000 });
+    } finally {
+      vi.unstubAllEnvs();
+      await clearChain(a.art, item.id);
+    }
+  });
+
+  it("a work with no gallery is still settled on chain at release", async () => {
+    const a = await artist(100_000);
+    const buyer = await makeUser();
+    chainOn();
+    const { item } = await buyAndRelease(buyer, a.art);
+    try {
+      expect(await settlementBps(item.id)).toMatchObject({ platformBps: 500, curatorBps: 0, artistBps: 9500 });
+    } finally {
+      vi.unstubAllEnvs();
+      await clearChain(a.art, item.id);
+    }
   });
 
   it("a Finance Admin returns a held commission to the artist, with a reason; nobody else can", async () => {
@@ -194,26 +232,35 @@ describe("gallery commission is paid only on certificate transfer (§A15)", () =
     const g = await gallery();
     await consign(g, a, "gallery");
     const buyer = await makeUser();
+    chainOn();
     const { so, item } = await buyAndRelease(buyer, a.art);
-    expect(item.facilitator_fee_paise).toBe(5_000);
-    const [held] = await q<{ id: string }>(`select id from facilitator_commissions where order_item_id = $1`, [item.id]);
+    try {
+      expect(item.facilitator_fee_paise).toBe(5_000);
+      expect(await settlementBps(item.id)).toBeNull();
+      const [held] = await q<{ id: string }>(`select id from facilitator_commissions where order_item_id = $1`, [item.id]);
 
-    actAs(a.user);
-    expect((await resolveGalleryCommission({ commissionId: held.id, outcome: "return_to_artist", note: "no transfer happened" })).ok).toBe(false);
-    const finance = await makeUser("admin");
-    await grantTestAdminRole(finance.id, "finance_admin");
-    actAs(finance);
-    expect((await resolveGalleryCommission({ commissionId: held.id, outcome: "return_to_artist", note: "" })).ok).toBe(false);
-    expect(await resolveGalleryCommission({ commissionId: held.id, outcome: "return_to_artist", note: "Buyer has no wallet; sale cancelled with the gallery" })).toEqual({
-      ok: true,
-      data: { outcome: "return_to_artist" },
-    });
-    expect(await q<{ status: string; resolved_via: string; resolved_by: string }>(`select status, resolved_via, resolved_by from facilitator_commissions where id = $1`, [held.id])).toEqual([
-      { status: "returned", resolved_via: "admin", resolved_by: finance.id },
-    ]);
-    expect(await q<{ amount_paise: number }>(`select amount_paise from payouts where seller_order_id = $1 and payee_kind = 'artist_return'`, [so.id])).toEqual([{ amount_paise: 5_000 }]);
-    expect(await ledgerNet(`facilitator:${held.id}:%`)).toBe(0);
-    expect(await resolveGalleryCommission({ commissionId: held.id, outcome: "pay_gallery", note: "changed my mind" })).toMatchObject({ ok: false, error: expect.stringContaining("already been settled") });
-    expect(await q(`select 1 from pw_audit_log where action = 'gallery_commission.returned_by_admin' and subject_id = $1`, [held.id])).toHaveLength(1);
+      actAs(a.user);
+      expect((await resolveGalleryCommission({ commissionId: held.id, outcome: "return_to_artist", note: "no transfer happened" })).ok).toBe(false);
+      const finance = await makeUser("admin");
+      await grantTestAdminRole(finance.id, "finance_admin");
+      actAs(finance);
+      expect((await resolveGalleryCommission({ commissionId: held.id, outcome: "return_to_artist", note: "" })).ok).toBe(false);
+      expect(await resolveGalleryCommission({ commissionId: held.id, outcome: "return_to_artist", note: "Buyer has no wallet; sale cancelled with the gallery" })).toEqual({
+        ok: true,
+        data: { outcome: "return_to_artist" },
+      });
+      expect(await q<{ status: string; resolved_via: string; resolved_by: string }>(`select status, resolved_via, resolved_by from facilitator_commissions where id = $1`, [held.id])).toEqual([
+        { status: "returned", resolved_via: "admin", resolved_by: finance.id },
+      ]);
+      expect(await q<{ amount_paise: number }>(`select amount_paise from payouts where seller_order_id = $1 and payee_kind = 'artist_return'`, [so.id])).toEqual([{ amount_paise: 5_000 }]);
+      expect(await ledgerNet(`facilitator:${held.id}:%`)).toBe(0);
+      expect(await resolveGalleryCommission({ commissionId: held.id, outcome: "pay_gallery", note: "changed my mind" })).toMatchObject({ ok: false, error: expect.stringContaining("already been settled") });
+      expect(await q(`select 1 from pw_audit_log where action = 'gallery_commission.returned_by_admin' and subject_id = $1`, [held.id])).toHaveLength(1);
+      // Returned: the chain records the gallery's 5% as the artist's.
+      expect(await settlementBps(item.id)).toMatchObject({ platformBps: 500, curatorBps: 0, artistBps: 9500 });
+    } finally {
+      vi.unstubAllEnvs();
+      await clearChain(a.art, item.id);
+    }
   });
 });
