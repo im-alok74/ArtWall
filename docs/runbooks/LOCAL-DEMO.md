@@ -100,6 +100,7 @@ Everything else works on `main`.
 | Exhibitions | `/exhibitions`, then one | 3D view toggle |
 | Virtual building | `/virtual` | Walk the seeded 3D building |
 | Walls | `/walls` | Venues listed by Wall Managers |
+| Wall page from a slot QR *(branch feat/slot-qr)* | scan the slot label, or `/q/<token>` | Redirects to `/wall/<slotId>`: venue, wall, the live exhibition and its works. Each scan counts as demand for those works |
 
 ### 2. Artist
 
@@ -118,6 +119,7 @@ Sign in as `artist.a4@artwall.test` (or sign up a new account and choose
 | Exhibition, online *(branch fix/studio-exhibition-kind-and-end)* | `/studio/exhibitions` | Kind: Online, add works, Publish | Public on `/exhibitions` |
 | Exhibition, physical | same | Kind: On a physical wall | Publish is allowed only when every work is identity-verified, tag-bound and anchored (Bible rules 17-18); the card says what is missing |
 | End exhibition *(same branch)* | same | End exhibition | Works come off display and can be sold again |
+| Send a physical show for venue review *(branch feat/exhibition-review-queue)* | same | Kind: On a physical wall, add works, Submit for venue review | Status "submitted"; it waits in the admin Exhibitions queue (step 5). Withdraw is there until a reviewer picks it up. If a reviewer asks for changes, their note shows on the card and Resubmit sends it back |
 | Orders | `/studio/orders` | Accept, Mark shipped | Buyer sees the update |
 
 ### 3. Buyer and the on-chain sale
@@ -136,7 +138,10 @@ Sign in as `buyer.first@artwall.test`.
 
 | Step | Who | Route | Result |
 |---|---|---|---|
+| Register a venue *(branch feat/venue-owner)* | any signed-in user (sign up a new one to show it fresh) | `/walls` > List your walls, or `/venue/register` | Business, venue, kind of place, city, plan (Basic free, Pro, Enterprise). They become the Venue Owner; the venue starts unlisted |
+| Owner dashboard *(same branch)* | the new owner | `/venue/<id>` (from `/venue`) | Plan and counts, Add wall, Add slot per wall, what is live on each slot, and Your team: add a Wall Manager or Wall Consultant by email |
 | Build the venue tree | admin.wallnetwork | `/physical-wall/admin/wallos` | Organization > venue > building > floor > room > wall > slot |
+| Print a slot QR label *(branch feat/slot-qr)* | admin.wallnetwork | same page, a slot > QR label | Printable label for that slot; it never expires, so it stays on the wall between shows |
 | Grant a Wall Manager *(branch feat/wall-manager-grant)* | admin.wallnetwork | same page, pick a venue > Venue team | Grant by email; the manager gets that venue only |
 | Run the venue | wall.manager | `/wall-manager` | Venue details, listing on `/walls`, wall sizes, slot prices |
 | Book a wall slot | any artist | `/physical-wall/book` | Reserve, then pay at `/physical-wall/bookings` (or an admin marks it paid at `/physical-wall/admin/bookings`) |
@@ -152,6 +157,7 @@ Sign in as `admin.super@artwall.test`: every admin page is open to the Super Adm
 | Overview | `/physical-wall/admin` | Grid, install queue, stuck refunds |
 | Identity review | `/physical-wall/admin/identity` | View the document, Approve: the artist becomes identity verified |
 | Curators | `/physical-wall/admin/curators` | Approve the curator application from `/curator/apply` |
+| Exhibition approval *(branch feat/exhibition-review-queue)* | `/physical-wall/admin/exhibitions` | Review the submitted show (Approve, Ask for changes, Reject, with a note), then Schedule on a slot, Start installing, Publish. Publish checks every work again; two live shows on one slot are refused |
 | Moderation | `/physical-wall/admin/moderation` | Hide UGC, block an artwork |
 | Orders and payouts | `/physical-wall/admin/orders` | Mark delivered, refund, mark payout paid |
 | Ledger, revenue, audit | `/physical-wall/admin/ledger`, `/revenue`, `/audit` | Double-entry ledger, CSV export, every privileged action |
@@ -161,12 +167,17 @@ Sign in as `admin.super@artwall.test`: every admin page is open to the Super Adm
 ## Not in the demo yet
 
 These are in the Bible but not built, so do not promise them in a demo:
-venue owner sign-up and `/venue` dashboard, exhibition approval queue and the
-full install lifecycle for curated exhibitions, permanent slot QR, contract
-pause switch in the admin, royalty editing with admin approval (being built in
-the contracts work), gallery commission on certificate transfer, curator
-dashboard, logistics, and organic demand-triggered sales (seeded data shows
-the effect).
+WaaS plan billing (the plan is recorded at venue sign-up, nothing is charged),
+contract pause switch in the admin and royalty editing with admin approval
+(both being built in the contracts work), gallery commission on certificate
+transfer, curator dashboard, logistics, and organic demand-triggered sales
+(seeded data shows the effect).
+
+Branch order: `feat/exhibition-review-queue` sits on
+`fix/studio-exhibition-kind-and-end` (which sits on PR #30), and
+`feat/slot-qr` sits on `feat/exhibition-review-queue`. `feat/venue-owner`
+sits on `feat/wall-manager-grant`. Merge each base first. Two migrations
+come with them: 0101 (mint, `fix/mint-from-studio`) and 0102 (venue owner).
 
 ## Troubleshooting
 
