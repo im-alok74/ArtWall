@@ -17,7 +17,9 @@ import {
   mintCommitments,
   artistProfiles,
 } from "@/lib/db/schema";
-import { computeMetadataHash, computeLeafHash } from "@/features/coa/hash";
+import { computeMetadataHash, computeLazyMintLeaf, ZERO_BYTES32 } from "@/features/coa/hash";
+import { toBytes32 } from "@/features/coa/merkle";
+import { tokenIdFor } from "@/features/blockchain/sale-chain";
 import { archiveCertificatePdf } from "@/features/coa/pdf-service";
 import { getActiveCommissionPolicy } from "@/features/policy/commission";
 import { getActor, hasRole } from "@/features/physical-wall/authorize";
@@ -438,10 +440,17 @@ export async function createMintCommitment(artworkId: string): Promise<Result<{ 
       throw new PreconditionError("Connect a wallet before minting: it receives the token and your royalties.");
     }
     const royaltyBps = (await getActiveCommissionPolicy("mint_royalty")).rateBps;
-    const leafHash = computeLeafHash({
-      artworkId: artId,
-      metadataHash: cert.metadataHash,
-      walletAddress: wallet,
+    // Bible §14 lazy mint, leaf_version 2: the exact leaf ArtworkRegistry.registerWithProof
+    // rebuilds, so this commitment can later be registered on chain from its proof.
+    // tokenIdFor is the same id the sale path registers, so either path lands on one token.
+    const tokenId = tokenIdFor(artId);
+    const metadataHash = toBytes32(cert.metadataHash);
+    const leafHash = computeLazyMintLeaf({
+      tokenId,
+      owner: wallet,
+      metadataHash,
+      nfcTagUidHash: ZERO_BYTES32,
+      royaltyReceiver: wallet,
       royaltyBps,
     });
 
@@ -455,6 +464,9 @@ export async function createMintCommitment(artworkId: string): Promise<Result<{ 
       walletAddress: wallet,
       erc2981RoyaltyBps: royaltyBps,
       status: "pending",
+      leafVersion: 2,
+      tokenId,
+      metadataHash,
     });
 
     await db.insert(provenanceEvents).values({

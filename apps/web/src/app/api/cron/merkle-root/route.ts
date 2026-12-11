@@ -4,6 +4,7 @@ import { runCron } from "@/lib/cron";
 import { db } from "@/lib/db/index";
 import { merkleRoots } from "@/lib/db/schema";
 import { commitPendingMerkleRoot } from "@/features/coa/merkle-commit";
+import { anchorTargetFor } from "@/features/coa/anchor-plan";
 import { submitRootOnChain, recordOnChainProvenance, retryFailedRoots } from "@/features/blockchain/gateway";
 import { publicClientFor, DEFAULT_CHAIN_ID } from "@/lib/blockchain/chain";
 import type { Hex } from "viem";
@@ -58,7 +59,9 @@ export async function GET(request: Request) {
     // error) another shot before batching a new root — same cron, bounded.
     const retried = await retryFailedRoots();
 
-    const result = await commitPendingMerkleRoot();
+    // Bible §14: with MERKLE_VERIFIER_ADDRESS set, roots go to MerkleVerifier, one per
+    // UTC day and v2 leaves only; otherwise the legacy ArtwallCOA.commitRoot anchor.
+    const result = await commitPendingMerkleRoot({ anchorTarget: anchorTargetFor(process.env) });
     if (!result) return { processed: 0, errors: 0, root: null, confirmed, retried };
 
     let errors = 0;

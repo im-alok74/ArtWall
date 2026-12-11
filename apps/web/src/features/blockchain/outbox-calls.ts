@@ -144,6 +144,11 @@ export function revertName(err: unknown): string | null {
   return revertData(err)?.name ?? null;
 }
 
+/** The decoded arguments of a custom-error revert (viem `data.args`), if any. */
+export function revertArgs(err: unknown): readonly unknown[] | undefined {
+  return revertData(err)?.args;
+}
+
 export function isAlreadyApplied(err: unknown, names: string[]): boolean {
   const n = revertName(err);
   return n !== null && names.includes(n);

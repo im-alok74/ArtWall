@@ -234,7 +234,7 @@ contract Phase1Test is Test {
     }
 
     function _leaf(uint256 id, bytes32 tag) internal view returns (bytes32) {
-        return keccak256(abi.encode(id, artist, META, tag));
+        return art.lazyMintLeaf(id, artist, META, tag, artist, 0);
     }
 
     function test_registerWithProof_happyAndRejects() public {

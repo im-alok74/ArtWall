@@ -121,10 +121,11 @@ contract ArtworkRegistry is ArtwallUpgradeable, IERC2981 {
         _register(tokenId, owner, metadataHash, nfcTagUidHash, royaltyReceiver, royaltyBps);
     }
 
-    /// @notice Lazy-mint path: register only if the artwork commitment is
-    ///         included under the Merkle root anchored for `dayIndex`.
-    ///         leaf = keccak256(abi.encode(tokenId, owner, metadataHash, nfcTagUidHash)),
-    ///         so the application must build leaves in exactly this form.
+    /// @notice Lazy-mint path (Bible §14): register only if the artwork
+    ///         commitment is included under the Merkle root anchored for
+    ///         `dayIndex`. The leaf commits to every registered field,
+    ///         royalty terms included, so a proof cannot be replayed with a
+    ///         different royalty receiver or rate. See `lazyMintLeaf`.
     function registerWithProof(
         uint256 tokenId,
         address owner,
@@ -136,9 +137,29 @@ contract ArtworkRegistry is ArtwallUpgradeable, IERC2981 {
         bytes32[] calldata proof
     ) external whenNotPaused onlyOperator rateLimited {
         if (address(merkleVerifier) == address(0)) revert MerkleVerifierNotSet();
-        bytes32 leaf = keccak256(abi.encode(tokenId, owner, metadataHash, nfcTagUidHash));
+        bytes32 leaf = lazyMintLeaf(tokenId, owner, metadataHash, nfcTagUidHash, royaltyReceiver, royaltyBps);
         if (!merkleVerifier.verifyForDay(dayIndex, proof, leaf)) revert InvalidProof(leaf);
         _register(tokenId, owner, metadataHash, nfcTagUidHash, royaltyReceiver, royaltyBps);
+    }
+
+    /// @notice The lazy-mint Merkle leaf, OpenZeppelin StandardMerkleTree form:
+    ///         keccak256(bytes.concat(keccak256(abi.encode(tokenId, owner,
+    ///         metadataHash, nfcTagUidHash, royaltyReceiver, royaltyBps)))).
+    ///         The double hash stops a 64-byte inner node being passed off as
+    ///         a leaf. The application (apps/web src/features/coa/hash.ts,
+    ///         computeLazyMintLeaf) builds exactly this; a shared test vector
+    ///         pins the two together.
+    function lazyMintLeaf(
+        uint256 tokenId,
+        address owner,
+        bytes32 metadataHash,
+        bytes32 nfcTagUidHash,
+        address royaltyReceiver,
+        uint96 royaltyBps
+    ) public pure returns (bytes32) {
+        return keccak256(
+            bytes.concat(keccak256(abi.encode(tokenId, owner, metadataHash, nfcTagUidHash, royaltyReceiver, royaltyBps)))
+        );
     }
 
     function _register(

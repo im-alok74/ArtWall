@@ -109,6 +109,36 @@ A party with 0 bps may legitimately have the zero address (a sale with no
 curator). A *nonzero* amount to the zero address is a misconfiguration and
 reverts.
 
+## Lazy mint (§14)
+
+The free default mint path. A mint commitment's leaf is the same on both sides:
+
+```
+leaf = keccak256(bytes.concat(keccak256(abi.encode(
+  uint256 tokenId, address owner, bytes32 metadataHash,
+  bytes32 nfcTagUidHash, address royaltyReceiver, uint96 royaltyBps))))
+```
+
+`ArtworkRegistry.lazyMintLeaf` builds it on chain and `computeLazyMintLeaf`
+(apps/web `features/coa/hash.ts`) builds it in the app; a shared test vector in
+`contracts/test/LazyMint.t.sol` and `features/coa/__tests__/lazy-mint-leaf.test.ts`
+pins the two together. The double hash is the OpenZeppelin StandardMerkleTree form
+(a 64-byte inner node can never pass as a leaf), and the royalty receiver and rate
+are inside the leaf, so a proof cannot be replayed with different royalty terms.
+
+The merkle-root cron batches commitments into one root per UTC day and posts it
+with `MerkleVerifier.postRoot(root, dayIndex, leafCount)` from the anchor key.
+Later, `ArtworkRegistry.registerWithProof(..., dayIndex, proof)` registers the
+artwork only if its leaf is under that day's root. If the day already holds our
+root (an earlier submission landed) it counts as anchored; if it holds a different
+root, the commitments are released into the next day's batch and the admins are
+alerted, because only the anchor key can post.
+
+Which trigger calls `registerWithProof` (first sale, NFC binding, exhibition
+placement, artist request, secondary listing) is application wiring; today a sale
+registers the artwork directly with `registerArtwork` from the operator, which
+lands on the same token id.
+
 ## §118 controls
 
 All five contracts inherit `ArtwallUpgradeable`, so the controls exist once:
