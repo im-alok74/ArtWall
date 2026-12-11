@@ -69,9 +69,9 @@ describe("indexer store (0112)", () => {
     const artworkId = await makeArtwork(user.id);
     const commitmentId = tid("mint");
     await q(
-      `insert into mint_commitments (id, artwork_id, user_id, leaf_hash, status, leaf_version, token_id)
-       values ($1, $2, $3, $4, 'committed', 2, '42')`,
-      [commitmentId, artworkId, user.id, `0x${randomBytes(32).toString("hex")}`],
+      `insert into mint_commitments (id, artwork_id, user_id, leaf_hash, status, leaf_version, token_id, metadata_hash, wallet_address)
+       values ($1, $2, $3, $4, 'committed', 2, '42', $5, '0x00000000000000000000000000000000000000a1')`,
+      [commitmentId, artworkId, user.id, `0x${randomBytes(32).toString("hex")}`, `0x${randomBytes(32).toString("hex")}`],
     );
     const regTx = tx();
     const store = pgIndexerStore(cursor);
