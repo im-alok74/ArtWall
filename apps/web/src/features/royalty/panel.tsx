@@ -5,7 +5,7 @@ import { formatBps, MAX_ROYALTY_BPS } from "@/features/royalty/royalty";
 import { db } from "@/lib/db/index";
 import { artworkRoyalties, artworkRoyaltyRequests } from "@/lib/db/schema";
 
-/** The artwork's royalty, its latest request, and a form to ask for a change (0101). */
+/** The artwork's royalty, its latest change, and a form to change it (0101, Bible §A2). */
 export async function RoyaltyPanel({ artworkId }: { artworkId: string }) {
   let rows;
   try {
@@ -34,7 +34,7 @@ export async function RoyaltyPanel({ artworkId }: { artworkId: string }) {
       </p>
       {latest && (
         <p className="text-sm">
-          Your last request, for {formatBps(latest.royaltyBps)}, is {latest.status === "pending" ? "waiting for review" : latest.status}
+          Your last change, to {formatBps(latest.royaltyBps)}, is {latest.status === "pending" ? "waiting for an admin (new receiving wallet)" : latest.status}
           {latest.reviewNote ? `: ${latest.reviewNote}` : "."}
         </p>
       )}

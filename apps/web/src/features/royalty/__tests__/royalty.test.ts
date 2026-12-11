@@ -1,7 +1,7 @@
 import { decodeFunctionData, getAddress, parseAbi } from "viem";
 import { describe, expect, it } from "vitest";
 
-import { effectiveRoyalty, formatBps, MAX_ROYALTY_BPS, royaltyRequestSchema, safeSetRoyaltyCall } from "@/features/royalty/royalty";
+import { decideRoyaltyRequest, effectiveRoyalty, formatBps, MAX_ROYALTY_BPS, royaltyRequestSchema, safeSetRoyaltyCall } from "@/features/royalty/royalty";
 
 const REG = "0x00000000000000000000000000000000000000a1" as const;
 const WALLET = "0x00000000000000000000000000000000000000e5" as const;
@@ -53,5 +53,22 @@ describe("formatBps", () => {
   it("shows bps and percent", () => {
     expect(formatBps(750)).toBe("750 bps (7.5%)");
     expect(formatBps(400)).toBe("400 bps (4%)");
+  });
+});
+
+describe("decideRoyaltyRequest (Bible §A2)", () => {
+  it("applies an artist's rate-only change, and one naming the receiver already approved", () => {
+    expect(decideRoyaltyRequest({ actorIsBlockchainAdmin: false, requestedReceiver: undefined, currentReceiver: WALLET })).toBe("auto_approved");
+    expect(decideRoyaltyRequest({ actorIsBlockchainAdmin: false, requestedReceiver: null, currentReceiver: null })).toBe("auto_approved");
+    expect(decideRoyaltyRequest({ actorIsBlockchainAdmin: false, requestedReceiver: WALLET.toUpperCase().replace("0X", "0x"), currentReceiver: WALLET })).toBe("auto_approved");
+  });
+
+  it("holds a new receiver for a Blockchain Admin", () => {
+    expect(decideRoyaltyRequest({ actorIsBlockchainAdmin: false, requestedReceiver: WALLET, currentReceiver: null })).toBe("pending");
+    expect(decideRoyaltyRequest({ actorIsBlockchainAdmin: false, requestedReceiver: WALLET, currentReceiver: REG })).toBe("pending");
+  });
+
+  it("applies a Blockchain Admin's own change", () => {
+    expect(decideRoyaltyRequest({ actorIsBlockchainAdmin: true, requestedReceiver: WALLET, currentReceiver: null })).toBe("applied_by_admin");
   });
 });

@@ -20,6 +20,8 @@ import {
 import { computeMetadataHash, computeLazyMintLeaf, ZERO_BYTES32 } from "@/features/coa/hash";
 import { toBytes32 } from "@/features/coa/merkle";
 import { artworkRegisterKey, tokenIdFor } from "@/features/blockchain/sale-chain";
+import { royaltyForRegistration } from "@/features/royalty/store";
+import { getSql } from "@/lib/db";
 import { archiveCertificatePdf } from "@/features/coa/pdf-service";
 import { getActiveCommissionPolicy } from "@/features/policy/commission";
 import { getActor, hasRole } from "@/features/physical-wall/authorize";
@@ -458,7 +460,12 @@ export async function createMintCommitment(artworkId: string): Promise<Result<{ 
       throw new PreconditionError("This artwork is already being recorded on chain from its sale or NFC tag, so it does not need a mint commitment.");
     }
 
-    const royaltyBps = (await getActiveCommissionPolicy("mint_royalty")).rateBps;
+    // The artwork's approved royalty (0101) when there is one, else the mint_royalty policy rate;
+    // its receiver, else the artist's wallet. The leaf commits to both.
+    const policyBps = (await getActiveCommissionPolicy("mint_royalty")).rateBps;
+    const royalty = await royaltyForRegistration((text, params) => getSql().query(text, params) as Promise<unknown[]>, artId, policyBps);
+    const royaltyBps = royalty.royaltyBps;
+    const royaltyReceiver = royalty.receiverAddress ?? wallet;
     // Bible §14 lazy mint, leaf_version 2: the exact leaf ArtworkRegistry.registerWithProof
     // rebuilds, so this commitment can later be registered on chain from its proof.
     // tokenIdFor is the same id the sale path registers, so either path lands on one token.
@@ -469,7 +476,7 @@ export async function createMintCommitment(artworkId: string): Promise<Result<{ 
       owner: wallet,
       metadataHash,
       nfcTagUidHash: ZERO_BYTES32,
-      royaltyReceiver: wallet,
+      royaltyReceiver,
       royaltyBps,
     });
 
@@ -482,6 +489,7 @@ export async function createMintCommitment(artworkId: string): Promise<Result<{ 
       leafHash,
       walletAddress: wallet,
       erc2981RoyaltyBps: royaltyBps,
+      royaltyReceiver,
       status: "pending",
       leafVersion: 2,
       tokenId,

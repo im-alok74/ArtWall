@@ -1044,6 +1044,8 @@ export const mintCommitments = pgTable("mint_commitments", {
   leafHash: text("leaf_hash").notNull(),
   walletAddress: text("wallet_address"),
   erc2981RoyaltyBps: integer("erc2981_royalty_bps").notNull().default(400),
+  /** 0101: royalty receiver in the leaf; null on older rows = walletAddress. */
+  royaltyReceiver: text("royalty_receiver"),
   status: text("status").notNull().default("pending"),
   merkleRootId: text("merkle_root_id"),
   tokenId: text("token_id"),

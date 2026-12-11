@@ -1,14 +1,15 @@
 import type { Metadata } from "next";
-import { desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import type { Address } from "viem";
 
 import { Page, Stat, Table } from "@/features/blockchain-admin/ui";
 import { tokenIdFor } from "@/features/blockchain/sale-chain";
 import { requireAnyAdminRolePage } from "@/features/physical-wall/authorize";
 import { RoyaltyReviewButtons } from "@/features/royalty/review-buttons";
-import { formatBps, safeSetRoyaltyCall } from "@/features/royalty/royalty";
+import { formatBps, MAX_ROYALTY_BPS, safeSetRoyaltyCall } from "@/features/royalty/royalty";
+import { RoyaltyRequestForm } from "@/features/royalty/request-form";
 import { db } from "@/lib/db/index";
-import { artworkRoyalties, artworkRoyaltyRequests, artworks, chainOutbox } from "@/lib/db/schema";
+import { artworkRoyalties, artworkRoyaltyRequests, artworks, chainOutbox, mintCommitments } from "@/lib/db/schema";
 
 export const metadata: Metadata = { title: "Royalties", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
@@ -54,11 +55,25 @@ export default async function RoyaltiesPage() {
     registered.map((r) => [r.key, { status: r.status, kind: r.kind, ...(r.payload as Omit<Reg, "status" | "kind">) }]),
   );
   const registry = process.env.ARTWORK_REGISTRY_ADDRESS as Address | undefined;
+  // A lazy-minted artwork registers with its commitment's royalty, which may predate the approval.
+  const proofArtworks = approved.filter(({ a }) => registeredByKey.get(`artwork:${tokenIdFor(a.artworkId)}`)?.kind === "artwork_register_proof").map(({ a }) => a.artworkId);
+  const commitments = proofArtworks.length
+    ? await db
+        .select({
+          artworkId: mintCommitments.artworkId,
+          wallet: mintCommitments.walletAddress,
+          receiver: mintCommitments.royaltyReceiver,
+          bps: mintCommitments.erc2981RoyaltyBps,
+        })
+        .from(mintCommitments)
+        .where(and(inArray(mintCommitments.artworkId, proofArtworks), eq(mintCommitments.leafVersion, 2)))
+    : [];
+  const commitmentOf = new Map(commitments.map((c) => [c.artworkId, { receiver: (c.receiver ?? c.wallet) as Address | null, bps: c.bps }]));
 
   return (
     <Page
       title="Royalties"
-      scope="Requests to change an artwork's royalty, up to the contract's 10% cap. Approving changes the royalty used when the artwork is next registered on chain. For an artwork already on chain, the Safe applies the change with the setRoyalty call shown below; this page cannot send it."
+      scope="Artwork royalties, up to the contract's 10% cap. An artist's change of rate applies at once (Bible §A2); a change of receiving wallet waits here for a Blockchain Admin. The approved royalty is used when the artwork is registered on chain. For an artwork already on chain, the Safe applies a change with the setRoyalty call shown below; this page cannot send it."
     >
       <div className="grid gap-3 sm:grid-cols-3">
         <Stat label="Waiting for review" value={pending.length} />
@@ -90,14 +105,16 @@ export default async function RoyaltiesPage() {
           const receiver = (a.receiverAddress ?? reg?.royaltyReceiver ?? reg?.owner) as Address | undefined;
           let call: string = "Applies when the artwork is registered on chain.";
           if (reg?.kind === "artwork_register_proof") {
-            // Registered with the artist's committed wallet and royalty; the queued row does not carry them.
-            call =
-              reg.status === "confirmed" && registry && a.receiverAddress
-                ? (() => {
-                    const tx = safeSetRoyaltyCall(registry, tokenIdFor(a.artworkId), a.receiverAddress as Address, a.royaltyBps);
-                    return `${tx.to} / ${tx.data}`;
-                  })()
-                : "Lazy-minted with the committed royalty. The Safe call appears once it is registered and the request names a receiver.";
+            // Registered with the commitment's royalty and receiver; the approval may have come after it.
+            const c = commitmentOf.get(a.artworkId);
+            const target = (a.receiverAddress ?? c?.receiver ?? undefined) as Address | undefined;
+            const matches = c && c.bps === a.royaltyBps && (!a.receiverAddress || a.receiverAddress.toLowerCase() === c.receiver?.toLowerCase());
+            if (matches) call = reg.status === "confirmed" ? "Registered with this royalty." : "Queued with this royalty.";
+            else if (reg.status !== "confirmed") call = "Lazy-minted with an earlier royalty; once registered, the Safe call appears here.";
+            else if (registry && target) {
+              const tx = safeSetRoyaltyCall(registry, tokenIdFor(a.artworkId), target, a.royaltyBps);
+              call = `${tx.to} / ${tx.data}`;
+            } else call = "Registered; set ARTWORK_REGISTRY_ADDRESS to show the Safe call.";
           } else if (reg && reg.status !== "confirmed") {
             call = reg.royaltyBps === a.royaltyBps ? "Queued with this royalty." : "Queued with the earlier royalty; once registered, the Safe call appears here.";
           } else if (reg && registry && receiver) {
@@ -118,6 +135,11 @@ export default async function RoyaltiesPage() {
           ];
         })}
       />
+      <section className="grid gap-2">
+        <h2 className="text-base font-medium">Set a royalty</h2>
+        <p className="text-sm">As a Blockchain Admin your change applies at once, receiver included, and is audited.</p>
+        <RoyaltyRequestForm maxBps={MAX_ROYALTY_BPS} />
+      </section>
     </Page>
   );
 }

@@ -181,11 +181,14 @@ ArtWall, so its on-chain owner is a pseudonym and its revenue share is 0.
 
 ### Royalties (0101)
 
-Apply `0101_artwork_royalty_requests.sql`. An artist asks for a royalty on the artwork's edit
-page (up to 1000 bps, the contract's cap); a Blockchain Admin approves or rejects it at Blockchain
-Admin console > Royalties. The approved value (and receiver, if given) is used when the artwork
-is next registered on chain. For an artwork already registered, the page shows the Safe's
-`setRoyalty` call (to and data) to paste into the Safe Transaction Builder. Raising the cap
+Apply `0101_artwork_royalty_requests.sql`. On the artwork's edit page an artist changes the rate
+(0 to 1000 bps, the contract's cap) and it applies at once (Bible §A2, Alok's decision on
+2026-12-11). A change of receiving wallet waits for a Blockchain Admin at Blockchain Admin
+console > Royalties, where an admin can also set any artwork's royalty directly. Every change is
+audited. The approved value (and receiver) is used when the artwork is next registered on chain,
+and by a mint commitment made after it. For an artwork already registered, or lazy-minted with
+an earlier royalty, the page shows the Safe's `setRoyalty` call (to and data) to paste into the
+Safe Transaction Builder once it is registered. Raising the cap
 above 10% is a contract change: see docs/architecture/royalty-cap.md.
 
 ### Dependent writes

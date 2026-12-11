@@ -2,8 +2,10 @@
 
 Decided 2026-12-11 (Alok): keep the hard 10% cap on chain for now
 (`ArtworkRegistry.MAX_ROYALTY_BPS = 1000`, a `constant`), and change an
-artwork's royalty inside it through the admin approval flow (migration 0101,
-Blockchain Admin console > Royalties).
+artwork's royalty inside it (migration 0101): an artist's rate change within
+10% applies at once (Bible §A2, Alok's choice the same day), a new receiving
+wallet waits for a Blockchain Admin, and admins can set any royalty at
+Blockchain Admin console > Royalties.
 
 If ArtWall later wants royalties above 10% (Bible §A2), these are the options,
 best first.

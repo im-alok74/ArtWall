@@ -67,3 +67,22 @@ export function safeSetRoyaltyCall(registry: Address, tokenId: string, receiver:
 
 /** "750 bps (7.5%)" */
 export const formatBps = (bps: number) => `${bps} bps (${(bps / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}%)`;
+
+export type RoyaltyDecision = "applied_by_admin" | "auto_approved" | "pending";
+
+/**
+ * Bible §A2, as Alok confirmed on 2026-12-11: an artist's own change of rate
+ * within 0 to 10% goes through automatically; a change of who receives the
+ * royalty waits for a Blockchain Admin; a Blockchain Admin's own change applies
+ * at once. The 10% cap itself is enforced by the schema and on chain.
+ */
+export function decideRoyaltyRequest(input: {
+  actorIsBlockchainAdmin: boolean;
+  requestedReceiver: string | null | undefined;
+  currentReceiver: string | null | undefined;
+}): RoyaltyDecision {
+  if (input.actorIsBlockchainAdmin) return "applied_by_admin";
+  const asked = input.requestedReceiver?.toLowerCase() ?? null;
+  const receiverChanges = asked !== null && asked !== (input.currentReceiver?.toLowerCase() ?? null);
+  return receiverChanges ? "pending" : "auto_approved";
+}
