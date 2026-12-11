@@ -173,7 +173,7 @@ exhibition is open on chain for that slot.
 Go-live first runs the exhibition hard gate (`canExhibit`, rules 17/18/19/41: verified artist,
 tag binding at least B2, provenance at least P3, no staff block) for a catalogued artwork, and
 refuses with its reasons; a refusal changes nothing and queues nothing. A walk-in piece with no
-artwork record still goes live as a wall rental, with no chain record (pending Alok's decision).
+artwork record still goes live as a plain wall rental, with no chain record (Alok, 2026-12-11).
 The end waits only for the schedule, so a dead activation cannot leave an exhibition open on
 chain; a late activation after the end counts as done. Taking a registered
 slot to maintenance/blocked and back queues `slot_active`. The physical wall belongs to

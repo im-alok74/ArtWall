@@ -415,7 +415,8 @@ export async function verifyAndGoLive(
       // provenance >= P3, no staff block), the same gate publishExhibition uses.
       // Checked before anything changes, so a refusal changes nothing and queues
       // nothing on chain. A walk-in piece with no artwork record has no trust
-      // record to check: it keeps the wall-rental flow and gets no chain record.
+      // record to check: it stays a plain wall rental with no chain record
+      // (Alok, 2026-12-11).
       const gated = await client.query<{ artwork_id: string | null }>(
         `select artwork_id from pw_booking_slots where booking_id = $1 and slot_id = $2`,
         [bookingId, slotId]
