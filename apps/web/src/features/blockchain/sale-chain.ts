@@ -74,7 +74,7 @@ export function buildRegisterWrite(artworkId: string, artistId: string, title: s
     tokenId,
     owner: artist,
     metadataHash: metadataHashFor(artworkId, title),
-    // An approved receiver (0101) if there is one, else the artist's on-chain owner address.
+    // An approved receiver (0110) if there is one, else the artist's on-chain owner address.
     royaltyReceiver: royaltyReceiver ?? artist,
     royaltyBps,
   };

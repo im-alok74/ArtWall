@@ -4,7 +4,7 @@ import { effectiveRoyalty, type ApprovedRoyalty } from "@/features/royalty/royal
 
 type Query = (text: string, params: unknown[]) => Promise<unknown[]>;
 
-/** The royalty a registration of this artwork uses: the approved one (0101) or the default. */
+/** The royalty a registration of this artwork uses: the approved one (0110) or the default. */
 export async function royaltyForRegistration(query: Query, artworkId: string, defaultBps: number): Promise<ApprovedRoyalty> {
   const rows = (await query(`select royalty_bps, receiver_address from artwork_royalties where artwork_id = $1`, [artworkId])) as {
     royalty_bps: number;

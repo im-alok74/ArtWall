@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
 const DEFAULT_BPS = () => Number(process.env.CHAIN_DEFAULT_ROYALTY_BPS ?? 400);
 
 /**
- * 0101: royalty change requests. Approve or reject; an approved royalty is what
+ * 0110: royalty change requests. Approve or reject; an approved royalty is what
  * the artwork's next on-chain registration uses. For an artwork already on
  * chain, the Safe must also call setRoyalty (admin-only on chain): the call is
  * shown ready for the Safe Transaction Builder.

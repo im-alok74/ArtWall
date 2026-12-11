@@ -5,7 +5,7 @@ import { formatBps, MAX_ROYALTY_BPS } from "@/features/royalty/royalty";
 import { db } from "@/lib/db/index";
 import { artworkRoyalties, artworkRoyaltyRequests } from "@/lib/db/schema";
 
-/** The artwork's royalty, its latest change, and a form to change it (0101, Bible §A2). */
+/** The artwork's royalty, its latest change, and a form to change it (0110, Bible §A2). */
 export async function RoyaltyPanel({ artworkId }: { artworkId: string }) {
   let rows;
   try {
@@ -19,7 +19,7 @@ export async function RoyaltyPanel({ artworkId }: { artworkId: string }) {
         .limit(1),
     ]);
   } catch (error) {
-    // Migration 0101 not applied yet: leave the rest of the page working.
+    // Migration 0110 not applied yet: leave the rest of the page working.
     console.error("[royalty] Could not read royalties", error);
     return null;
   }

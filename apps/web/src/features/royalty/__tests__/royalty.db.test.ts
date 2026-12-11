@@ -8,13 +8,13 @@ import { requestRoyaltyChange, reviewRoyaltyRequest } from "@/features/royalty/a
 import { royaltyForRegistration } from "@/features/royalty/store";
 import { buildSaleChainWrites, tokenIdFor } from "@/features/blockchain/sale-chain";
 
-/** 0101 against a real database: rate changes within 10% apply (Bible §A2), receiver changes wait for a Blockchain Admin. */
+/** 0110 against a real database: rate changes within 10% apply (Bible §A2), receiver changes wait for a Blockchain Admin. */
 afterAll(purgeTestData);
 
 const WALLET = "0x00000000000000000000000000000000000000e5";
 const query = (text: string, params: unknown[]) => q(text, params);
 
-describe("royalty approval (0101)", () => {
+describe("royalty approval (0110)", () => {
   it("a new receiver waits; only a Blockchain Admin can approve it; the next registration uses it", async () => {
     const artist = await makeUser("artist");
     const art = await makeArtwork(artist.id);

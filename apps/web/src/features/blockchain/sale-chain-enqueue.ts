@@ -70,7 +70,7 @@ export async function enqueueSaleChainWrites(client: PoolClient, sellerOrderId: 
     };
     // §14: an artwork the artist committed to registers with the committed values (and proof), not pseudonym defaults.
     const committed = await committedRegisterWrite(query, r.artwork_id);
-    // 0101: an admin-approved royalty for this artwork, else the default.
+    // 0110: an admin-approved royalty for this artwork, else the default.
     const royalty = await royaltyForRegistration(query, r.artwork_id, royaltyBps);
     for (const w of buildSaleChainWrites(item, royalty.royaltyBps, royalty.receiverAddress)) {
       await enqueueChainWrite(query, w.kind === "artwork_register" && committed ? committed : w);

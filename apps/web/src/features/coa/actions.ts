@@ -460,7 +460,7 @@ export async function createMintCommitment(artworkId: string): Promise<Result<{ 
       throw new PreconditionError("This artwork is already being recorded on chain from its sale or NFC tag, so it does not need a mint commitment.");
     }
 
-    // The artwork's approved royalty (0101) when there is one, else the mint_royalty policy rate;
+    // The artwork's approved royalty (0110) when there is one, else the mint_royalty policy rate;
     // its receiver, else the artist's wallet. The leaf commits to both.
     const policyBps = (await getActiveCommissionPolicy("mint_royalty")).rateBps;
     const royalty = await royaltyForRegistration((text, params) => getSql().query(text, params) as Promise<unknown[]>, artId, policyBps);

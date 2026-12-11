@@ -10,7 +10,7 @@ import { decideRoyaltyRequest, royaltyRequestSchema, royaltyReviewSchema } from 
 const ADMIN_PAGE = "/physical-wall/admin/console/blockchain-admin/royalties";
 
 /**
- * Change an artwork's royalty (0101). The artwork's artist, or a Blockchain
+ * Change an artwork's royalty (0110). The artwork's artist, or a Blockchain
  * Admin. Per Bible §A2 an artist's change of rate within the 10% cap applies at
  * once; a change of receiver waits for a Blockchain Admin; a Blockchain Admin's
  * own change applies at once. One open request per artwork.

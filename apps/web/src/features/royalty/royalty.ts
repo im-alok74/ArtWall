@@ -2,7 +2,7 @@ import { encodeFunctionData, parseAbi, type Address, type Hex } from "viem";
 import { z } from "zod";
 
 /**
- * Per-artwork royalty (0101). Pure: validation, the effective royalty for a
+ * Per-artwork royalty (0110). Pure: validation, the effective royalty for a
  * registration, and the Safe call that changes a royalty already on chain.
  *
  * The cap is the contract's: ArtworkRegistry.MAX_ROYALTY_BPS = 1000 (10%).

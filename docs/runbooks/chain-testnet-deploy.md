@@ -179,9 +179,9 @@ chain; a late activation after the end counts as done. Taking a registered
 slot to maintenance/blocked and back queues `slot_active`. The physical wall belongs to
 ArtWall, so its on-chain owner is a pseudonym and its revenue share is 0.
 
-### Royalties (0101)
+### Royalties (0110)
 
-Apply `0101_artwork_royalty_requests.sql`. On the artwork's edit page an artist changes the rate
+Apply `0110_artwork_royalty_requests.sql`. On the artwork's edit page an artist changes the rate
 (0 to 1000 bps, the contract's cap) and it applies at once (Bible §A2, Alok's decision on
 2026-12-11). A change of receiving wallet waits for a Blockchain Admin at Blockchain Admin
 console > Royalties, where an admin can also set any artwork's royalty directly. Every change is

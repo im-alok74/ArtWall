@@ -1044,7 +1044,7 @@ export const mintCommitments = pgTable("mint_commitments", {
   leafHash: text("leaf_hash").notNull(),
   walletAddress: text("wallet_address"),
   erc2981RoyaltyBps: integer("erc2981_royalty_bps").notNull().default(400),
-  /** 0101: royalty receiver in the leaf; null on older rows = walletAddress. */
+  /** 0110: royalty receiver in the leaf; null on older rows = walletAddress. */
   royaltyReceiver: text("royalty_receiver"),
   status: text("status").notNull().default("pending"),
   merkleRootId: text("merkle_root_id"),
@@ -1784,7 +1784,7 @@ export const artworkReviews = pgTable("artwork_reviews", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
-/* ── Per-artwork royalty (0101) ──────────────────────────────────────────────
+/* ── Per-artwork royalty (0110) ──────────────────────────────────────────────
  * An artist asks, a Blockchain Admin approves; the approved value is what the
  * next on-chain registration uses. Hard cap 1000 bps, same as the contract. */
 

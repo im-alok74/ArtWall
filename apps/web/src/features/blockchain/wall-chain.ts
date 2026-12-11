@@ -66,7 +66,7 @@ export interface GoLiveInput {
   artistId: string;
   title: string;
   royaltyBps: number;
-  /** An admin-approved royalty receiver (0101); the artist's on-chain owner address when absent. */
+  /** An admin-approved royalty receiver (0110); the artist's on-chain owner address when absent. */
   royaltyReceiver?: string | null;
   /** Unix seconds at go-live. */
   nowS: number;

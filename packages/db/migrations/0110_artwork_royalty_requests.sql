@@ -1,4 +1,4 @@
--- 0101: per-artwork royalty.
+-- 0110: per-artwork royalty.
 --
 -- Until now every artwork registered on chain with one default royalty
 -- (CHAIN_DEFAULT_ROYALTY_BPS, 400 bps). An artist now changes the rate within
