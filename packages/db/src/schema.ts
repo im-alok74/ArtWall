@@ -1781,3 +1781,29 @@ export const artworkReviews = pgTable("artwork_reviews", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/* ── Per-artwork royalty (0101) ──────────────────────────────────────────────
+ * An artist asks, a Blockchain Admin approves; the approved value is what the
+ * next on-chain registration uses. Hard cap 1000 bps, same as the contract. */
+
+export const artworkRoyaltyRequests = pgTable("artwork_royalty_requests", {
+  id: text("id").primaryKey(),
+  artworkId: text("artwork_id").notNull(),
+  requestedBy: text("requested_by").notNull(),
+  royaltyBps: integer("royalty_bps").notNull(),
+  receiverAddress: text("receiver_address"),
+  reason: text("reason").notNull(),
+  status: text("status").notNull().default("pending"),
+  reviewedBy: text("reviewed_by"),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  reviewNote: text("review_note"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const artworkRoyalties = pgTable("artwork_royalties", {
+  artworkId: text("artwork_id").primaryKey(),
+  royaltyBps: integer("royalty_bps").notNull(),
+  receiverAddress: text("receiver_address"),
+  requestId: text("request_id").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});

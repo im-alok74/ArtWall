@@ -5,6 +5,7 @@ import type { PoolClient } from "pg";
 import { enqueueChainWrite } from "@/features/blockchain/outbox-store";
 import { chainOutboxEnabled } from "@/features/blockchain/sale-chain-enqueue";
 import { committedRegisterWrite } from "@/features/blockchain/lazy-mint-register";
+import { royaltyForRegistration } from "@/features/royalty/store";
 import {
   buildEndWrite,
   buildGoLiveWrites,
@@ -49,6 +50,7 @@ export async function enqueueGoLiveChainWrites(client: PoolClient, bookingId: st
   const r = rows[0];
   // No catalogued artwork on the booking (a walk-in piece): nothing the registry can name.
   if (!r || !r.artwork_id || !r.title) return 0;
+  const royalty = await royaltyForRegistration(runner(client), r.artwork_id, Number(process.env.CHAIN_DEFAULT_ROYALTY_BPS ?? 400));
   const writes = buildGoLiveWrites({
     pwSlotId,
     gridId: r.grid_id,
@@ -59,7 +61,8 @@ export async function enqueueGoLiveChainWrites(client: PoolClient, bookingId: st
     artworkId: r.artwork_id,
     artistId: r.artist_id,
     title: r.title,
-    royaltyBps: Number(process.env.CHAIN_DEFAULT_ROYALTY_BPS ?? 400),
+    royaltyBps: royalty.royaltyBps,
+    royaltyReceiver: royalty.receiverAddress,
     nowS: Math.floor(Date.now() / 1000),
   });
   const query = runner(client);

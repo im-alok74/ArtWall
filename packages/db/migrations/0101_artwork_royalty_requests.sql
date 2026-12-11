@@ -1,0 +1,44 @@
+-- 0101: per-artwork royalty, changed only through an admin-approved request.
+--
+-- Until now every artwork registered on chain with one default royalty
+-- (CHAIN_DEFAULT_ROYALTY_BPS, 400 bps). An artist (or an admin on their behalf)
+-- now asks for a different rate or receiver; a Blockchain Admin approves or
+-- rejects it, and the approved value is what the next on-chain registration
+-- uses. The contract's hard cap stays 10% (ArtworkRegistry.MAX_ROYALTY_BPS =
+-- 1000), so the database refuses more too. An artwork already on chain keeps
+-- its registered royalty until the Safe calls setRoyalty (admin-only on chain):
+-- the admin page shows that call ready to paste.
+--
+-- No begin/commit: scripts/migrate.mjs wraps each file. Safe to run twice.
+
+create table if not exists artwork_royalty_requests (
+  id               text        primary key,
+  artwork_id       text        not null references artworks(id) on delete cascade,
+  requested_by     text        not null references "user"(id) on delete cascade,
+  royalty_bps      integer     not null check (royalty_bps between 0 and 1000),
+  receiver_address text        check (receiver_address is null or receiver_address ~ '^0x[0-9a-fA-F]{40}$'),
+  reason           text        not null check (char_length(reason) between 1 and 500),
+  status           text        not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
+  reviewed_by      text        references "user"(id) on delete set null,
+  reviewed_at      timestamptz,
+  review_note      text        check (review_note is null or char_length(review_note) <= 500),
+  created_at       timestamptz not null default now(),
+  -- A decided request records who decided and when.
+  constraint artwork_royalty_requests_review_check check (status = 'pending' or (reviewed_at is not null))
+);
+
+-- One open request per artwork at a time.
+create unique index if not exists artwork_royalty_requests_open_uidx
+  on artwork_royalty_requests (artwork_id) where status = 'pending';
+
+create index if not exists artwork_royalty_requests_status_idx
+  on artwork_royalty_requests (status, created_at);
+
+-- The approved royalty per artwork (absent = the default).
+create table if not exists artwork_royalties (
+  artwork_id       text        primary key references artworks(id) on delete cascade,
+  royalty_bps      integer     not null check (royalty_bps between 0 and 1000),
+  receiver_address text        check (receiver_address is null or receiver_address ~ '^0x[0-9a-fA-F]{40}$'),
+  request_id       text        not null references artwork_royalty_requests(id) on delete cascade,
+  updated_at       timestamptz not null default now()
+);

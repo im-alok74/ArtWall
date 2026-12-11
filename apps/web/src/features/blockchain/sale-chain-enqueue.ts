@@ -5,6 +5,7 @@ import type { PoolClient } from "pg";
 import { enqueueChainWrite } from "@/features/blockchain/outbox-store";
 import { buildNfcBindWrite, buildRegisterWrite, buildSaleChainWrites, buildTransferWrite, tokenIdFor, type SaleItem } from "@/features/blockchain/sale-chain";
 import { committedRegisterWrite } from "@/features/blockchain/lazy-mint-register";
+import { royaltyForRegistration } from "@/features/royalty/store";
 
 /** Off by default: nothing is queued (and chain_outbox, migration 0090, is not touched) until this is "true". */
 export const chainOutboxEnabled = () => process.env.CHAIN_OUTBOX_ENABLED === "true";
@@ -69,7 +70,9 @@ export async function enqueueSaleChainWrites(client: PoolClient, sellerOrderId: 
     };
     // §14: an artwork the artist committed to registers with the committed values (and proof), not pseudonym defaults.
     const committed = await committedRegisterWrite(query, r.artwork_id);
-    for (const w of buildSaleChainWrites(item, royaltyBps)) {
+    // 0101: an admin-approved royalty for this artwork, else the default.
+    const royalty = await royaltyForRegistration(query, r.artwork_id, royaltyBps);
+    for (const w of buildSaleChainWrites(item, royalty.royaltyBps, royalty.receiverAddress)) {
       await enqueueChainWrite(query, w.kind === "artwork_register" && committed ? committed : w);
       n++;
     }

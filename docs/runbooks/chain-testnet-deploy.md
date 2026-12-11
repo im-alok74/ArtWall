@@ -179,6 +179,15 @@ chain; a late activation after the end counts as done. Taking a registered
 slot to maintenance/blocked and back queues `slot_active`. The physical wall belongs to
 ArtWall, so its on-chain owner is a pseudonym and its revenue share is 0.
 
+### Royalties (0101)
+
+Apply `0101_artwork_royalty_requests.sql`. An artist asks for a royalty on the artwork's edit
+page (up to 1000 bps, the contract's cap); a Blockchain Admin approves or rejects it at Blockchain
+Admin console > Royalties. The approved value (and receiver, if given) is used when the artwork
+is next registered on chain. For an artwork already registered, the page shows the Safe's
+`setRoyalty` call (to and data) to paste into the Safe Transaction Builder. Raising the cap
+above 10% is a contract change: see docs/architecture/royalty-cap.md.
+
 ### Dependent writes
 
 A row can name the rows it needs (`depends_on`); the worker leaves it pending, without

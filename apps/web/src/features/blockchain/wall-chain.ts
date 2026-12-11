@@ -66,6 +66,8 @@ export interface GoLiveInput {
   artistId: string;
   title: string;
   royaltyBps: number;
+  /** An admin-approved royalty receiver (0101); the artist's on-chain owner address when absent. */
+  royaltyReceiver?: string | null;
   /** Unix seconds at go-live. */
   nowS: number;
 }
@@ -100,7 +102,7 @@ export function buildGoLiveWrites(i: GoLiveInput): OutboxWrite[] {
     tokenId,
     owner: artist,
     metadataHash: metadataHashFor(i.artworkId, i.title),
-    royaltyReceiver: artist,
+    royaltyReceiver: i.royaltyReceiver ?? artist,
     royaltyBps: i.royaltyBps,
   };
   const attest = { artworkTokenId: tokenId, until: String(until) };

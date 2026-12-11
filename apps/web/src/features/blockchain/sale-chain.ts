@@ -66,7 +66,7 @@ export function buildTransferWrite(orderItemId: string, artworkId: string, buyer
 }
 
 /** Lazy mint: queued by whichever needs the artwork on chain first (a sale or an NFC bind); the key makes the second one a no-op. */
-export function buildRegisterWrite(artworkId: string, artistId: string, title: string, royaltyBps: number): OutboxWrite {
+export function buildRegisterWrite(artworkId: string, artistId: string, title: string, royaltyBps: number, royaltyReceiver?: string | null): OutboxWrite {
   const tokenId = tokenIdFor(artworkId);
   const artist = pseudonymAddress(artistId);
   const payload = {
@@ -74,7 +74,8 @@ export function buildRegisterWrite(artworkId: string, artistId: string, title: s
     tokenId,
     owner: artist,
     metadataHash: metadataHashFor(artworkId, title),
-    royaltyReceiver: artist,
+    // An approved receiver (0101) if there is one, else the artist's on-chain owner address.
+    royaltyReceiver: royaltyReceiver ?? artist,
     royaltyBps,
   };
   artworkRegisterPayload.parse(payload);
@@ -104,7 +105,7 @@ export function buildNfcBindWrite(artworkId: string, tagUid: string, hashKey: st
 }
 
 /** Register the artwork (first sale) then record its settlement. Validated against the same schemas the worker uses. */
-export function buildSaleChainWrites(item: SaleItem, royaltyBps: number): OutboxWrite[] {
+export function buildSaleChainWrites(item: SaleItem, royaltyBps: number, royaltyReceiver?: string | null): OutboxWrite[] {
   const tokenId = tokenIdFor(item.artworkId);
   const settlement = {
     saleId: saleIdFor(item.orderItemId),
@@ -116,7 +117,7 @@ export function buildSaleChainWrites(item: SaleItem, royaltyBps: number): Outbox
   };
   settlementPayload.parse(settlement);
   return [
-    buildRegisterWrite(item.artworkId, item.sellerId, item.title, royaltyBps),
+    buildRegisterWrite(item.artworkId, item.sellerId, item.title, royaltyBps, royaltyReceiver),
     // recordSettlement reverts UnknownArtwork until the register lands: wait for it instead of burning attempts.
     { idempotencyKey: `sale:${settlement.saleId}`, kind: "settlement", payload: settlement, dependsOn: [artworkRegisterKey(item.artworkId)] },
   ];
