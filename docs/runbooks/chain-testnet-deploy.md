@@ -257,10 +257,19 @@ Binding an NFC tag in Studio queues the artwork's registration (if not already q
 `nfc_bind` write with an HMAC of the chip UID. QR tags are never sent. **On chain this is permanent:**
 the contract accepts one tag per artwork and one artwork per tag, and unbinding in the app changes
 nothing there. Binding a *different* tag to an artwork that already has one queues its own write and
-alerts the admins; the chain rejects it (`TagAlreadySet`), so it ends up `dead` on the Chain writes
-page and the app and chain disagree until the contract can replace a tag. Moving a tag to another
-artwork ends `dead` too (`TagAlreadyBound`), without an alert. Tags bound before the outbox was
-switched on are not back-filled.
+alerts the admins ("A second NFC tag was bound..."); the chain rejects it (`TagAlreadySet`), so it
+ends up `dead` on the Chain writes page. If the old chip really was damaged, lost or tampered with,
+record the swap from the Safe (rule 15):
+
+`ArtworkRegistry.replaceNfcTag(tokenId, newHash, reason)` with `tokenId` and `newHash`
+(`nfcTagUidHash`) from the dead `nfc_bind` row's payload, and `reason` 1 damaged, 2 lost,
+3 tampered or 4 other. The old chip is then retired on chain for good. Leave the dead row as the
+record that the gateway did not do it.
+
+Moving a tag to another artwork also ends `dead` (`TagAlreadyBound`) and now alerts the admins
+("An NFC tag was moved to a different artwork"): check for a re-used or swapped label. A chip never
+moves on chain; if it really belongs to the second artwork, that artwork needs a new chip. Tags
+bound before the outbox was switched on are not back-filled.
 
 ## 8. Stop / roll back
 

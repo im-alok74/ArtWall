@@ -58,8 +58,15 @@ Two places where the boundary is easy to get wrong:
   app commits `HMAC-SHA256(CHAIN_NFC_HASH_KEY, "artwall:nfc:v2:" + uid)`, with
   the uid as 14 lowercase hex characters. The key stays server-side; losing or
   changing it means existing commitments can no longer be matched to a chip.
-  A tag is set once per artwork (`TagAlreadySet(tokenId, existing)`); replacing
-  one (rule 15) is not supported by the contract yet.
+  A tag is set once per artwork by the operator (`TagAlreadySet(tokenId, existing)`).
+  Rule 15 ("tag replacement creates a new immutable event"):
+  `replaceNfcTag(tokenId, newHash, reason)` is **admin-only** (the Safe), because
+  moving an artwork's physical proof to another chip is exactly what a stolen
+  operator key would want. It emits `NfcTagReplaced(tokenId, old, new, reason)`
+  (reason 1 damaged, 2 lost, 3 tampered, 4 other), retires the old hash for good
+  (`retiredNfcTagOf`; it can never be bound or registered again, to any artwork),
+  and appends to `nfcTagHistory(tokenId)`, which lists every chip the artwork has
+  carried, the current one last.
 - **Royalty receiver (open, fix before any NFT trading).** The app registers
   ERC-2981 `royaltyReceiver` as the artist's pseudonym address, derived from
   their user id. Nobody holds its key, so royalties a marketplace sent there

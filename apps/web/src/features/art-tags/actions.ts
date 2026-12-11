@@ -30,7 +30,7 @@ import {
   readSafely,
   type Result,
 } from "@/features/physical-wall/actions/shared";
-import { enqueueNfcBindChainWrites } from "@/features/blockchain/sale-chain-enqueue";
+import { enqueueNfcBindChainWrites, type NfcBindConflict } from "@/features/blockchain/sale-chain-enqueue";
 import { getKmsClient } from "@/lib/blockchain/kms";
 import { normaliseNfcUid, verifySunMessage } from "@/lib/blockchain/ntag424";
 import { signQrToken, verifyQrToken } from "@/lib/blockchain/qr-signing";
@@ -153,19 +153,29 @@ export async function createTag(raw: z.input<typeof createTagSchema>): Promise<R
       );
       return input.tagType === "nfc" && input.artworkId ? enqueueNfcBindChainWrites(client, input.artworkId, tagUid) : null;
     });
-    if (secondTag && input.artworkId) await alertSecondNfcTag(input.artworkId, tagId, secondTag);
+    if (secondTag && input.artworkId) await alertNfcBindConflict(input.artworkId, tagId, secondTag);
 
     revalidatePath("/studio/tags");
     return tagId;
   });
 }
 
-/** The contract holds one tag per artwork and cannot replace it yet, so the database and the chain now disagree. */
-function alertSecondNfcTag(artworkId: string, tagId: string, outboxKey: string) {
+/**
+ * The app's binding and the chain now disagree, and only an admin can settle it, so tell them once
+ * (alertAdmins dedupes on the key). The queued write will end up dead on the Chain writes page.
+ */
+function alertNfcBindConflict(artworkId: string, tagId: string, conflict: NfcBindConflict) {
+  if (conflict.kind === "moved") {
+    return alertAdmins(
+      `chain.nfc-moved-tag:${conflict.key}`,
+      "An NFC tag was moved to a different artwork",
+      `Tag ${tagId} is now bound to artwork ${artworkId} in the app, but the chain already ties this chip to another artwork (token ${conflict.fromTokenId}), and a chip never moves on chain. Check whether the tag was re-used by mistake or the label was swapped. If the chip really belongs here, the Safe must first replace the other artwork's tag (replaceNfcTag on ArtworkRegistry, rule 15); the chip then stays retired, so this artwork needs a new chip.`,
+    );
+  }
   return alertAdmins(
-    `chain.nfc-second-tag:${outboxKey}`,
+    `chain.nfc-second-tag:${conflict.key}`,
     "A second NFC tag was bound to an artwork already tagged on chain",
-    `Artwork ${artworkId} is now bound to tag ${tagId} in the app, but the chain keeps its first tag. The new write will end up dead on the Chain writes page until the contract can replace a tag.`,
+    `Artwork ${artworkId} is now bound to tag ${tagId} in the app, but the chain keeps its first tag. If the old chip was damaged, lost or tampered with, the Safe records the swap with replaceNfcTag(tokenId, newHash, reason) on ArtworkRegistry (rule 15; the hash is in the dead nfc_bind row on the Chain writes page). The old chip is then retired for good.`,
   );
 }
 
@@ -205,7 +215,7 @@ export async function bindTagToArtwork(tagId: string, artworkId: string): Promis
       return { paused, secondTag };
     });
     revalidatePaused(paused);
-    if (secondTag) await alertSecondNfcTag(input.artworkId, input.tagId, secondTag);
+    if (secondTag) await alertNfcBindConflict(input.artworkId, input.tagId, secondTag);
 
     // BC-3.13: the binding event lands in append-only provenance — the same
     // table BC-3.08's on-chain anchoring and coa/actions.ts's mint-commitment

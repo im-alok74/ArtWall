@@ -11,20 +11,32 @@ import { royaltyForRegistration } from "@/features/royalty/store";
 export const chainOutboxEnabled = () => process.env.CHAIN_OUTBOX_ENABLED === "true";
 const defaultRoyaltyBps = () => Number(process.env.CHAIN_DEFAULT_ROYALTY_BPS ?? 400);
 
+/** Why a queued NFC bind cannot land as it is; the caller tells an admin after commit. */
+export type NfcBindConflict =
+  | { kind: "second-tag"; key: string } // the artwork already has a different chip queued: needs replaceNfcTag (rule 15)
+  | { kind: "moved"; key: string; fromTokenId: string }; // this chip is already queued for another artwork
+
 /**
  * Queue the chain record of an NFC tag bound to an artwork. Call inside the binding transaction.
- * Returns the idempotency key when the artwork already had a DIFFERENT tag queued: the chain will
- * refuse this one, so the caller must tell an admin once the transaction has committed.
+ * Returns a conflict when the chain will refuse this bind as queued (a second chip for an artwork,
+ * or a chip moved from another artwork); the caller must tell an admin once the transaction has committed.
  */
-export async function enqueueNfcBindChainWrites(client: PoolClient, artworkId: string, tagUid: string): Promise<string | null> {
+export async function enqueueNfcBindChainWrites(client: PoolClient, artworkId: string, tagUid: string): Promise<NfcBindConflict | null> {
   if (!chainOutboxEnabled()) return null;
   const { rows } = await client.query<{ userId: string; title: string }>(`select "userId", title from artworks where id = $1`, [artworkId]);
   if (!rows[0]) return null;
   const query = (text: string, params: unknown[]) => client.query(text, params).then((r) => r.rows);
   const bind = buildNfcBindWrite(artworkId, tagUid, process.env.CHAIN_NFC_HASH_KEY ?? "");
+  const { nfcTagUidHash } = bind.payload as { nfcTagUidHash: string };
+  const tokenId = tokenIdFor(artworkId);
   const { rows: other } = await client.query(
     `select 1 from chain_outbox where kind = 'nfc_bind' and payload->>'tokenId' = $1 and idempotency_key <> $2 limit 1`,
-    [tokenIdFor(artworkId), bind.idempotencyKey],
+    [tokenId, bind.idempotencyKey],
+  );
+  const { rows: moved } = await client.query<{ token_id: string }>(
+    `select payload->>'tokenId' as token_id from chain_outbox
+      where kind = 'nfc_bind' and lower(payload->>'nfcTagUidHash') = lower($1) and payload->>'tokenId' <> $2 limit 1`,
+    [nfcTagUidHash, tokenId],
   );
   // §14: an artwork the artist committed to registers with the committed values (and proof),
   // as the sale and go-live paths do; otherwise with pseudonym defaults.
@@ -32,7 +44,9 @@ export async function enqueueNfcBindChainWrites(client: PoolClient, artworkId: s
   const royalty = await royaltyForRegistration(query, artworkId, defaultRoyaltyBps());
   await enqueueChainWrite(query, committed ?? buildRegisterWrite(artworkId, rows[0].userId, rows[0].title, royalty.royaltyBps, royalty.receiverAddress));
   await enqueueChainWrite(query, bind);
-  return other.length ? bind.idempotencyKey : null;
+  if (moved.length) return { kind: "moved", key: bind.idempotencyKey, fromTokenId: moved[0].token_id };
+  if (other.length) return { kind: "second-tag", key: bind.idempotencyKey };
+  return null;
 }
 
 /**

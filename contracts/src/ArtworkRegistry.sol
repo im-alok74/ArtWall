@@ -83,12 +83,29 @@ contract ArtworkRegistry is ArtwallUpgradeable, IERC2981 {
     ///         Appended; never reorder the slots above.
     address public allowedCoa;
 
+    // --- Rule 15 additions (appended; never reorder the slots above) ---
+    /// @notice A tag hash taken off an artwork by `replaceNfcTag` => the
+    ///         artwork it belonged to. A retired chip can never be bound again,
+    ///         to that artwork or any other: a damaged or stolen chip must not
+    ///         come back as proof of a different (or counterfeit) piece.
+    mapping(bytes32 => uint256) public retiredNfcTagOf;
+    /// @dev Every tag hash an artwork has carried, oldest first (rule 15: a
+    ///      replacement is a new immutable event, never an overwrite).
+    mapping(uint256 => bytes32[]) private _nfcTagHistory;
+
+    /// @notice Why a tag was replaced, as recorded in NfcTagReplaced.
+    uint8 public constant REPLACE_DAMAGED = 1;
+    uint8 public constant REPLACE_LOST = 2;
+    uint8 public constant REPLACE_TAMPERED = 3;
+    uint8 public constant REPLACE_OTHER = 4;
+
     event ArtworkRegistered(
         uint256 indexed tokenId, address indexed owner, bytes32 metadataHash, bytes32 nfcTagUidHash
     );
     event OwnershipTransferred(uint256 indexed tokenId, address indexed from, address indexed to);
     event RoyaltyUpdated(uint256 indexed tokenId, address receiver, uint96 bps);
     event NfcTagBound(uint256 indexed tokenId, bytes32 nfcTagUidHash);
+    event NfcTagReplaced(uint256 indexed tokenId, bytes32 indexed oldHash, bytes32 indexed newHash, uint8 reason);
     event MetadataUpdated(uint256 indexed tokenId, uint256 version, bytes32 metadataHash);
     event StatusUpdated(uint256 indexed tokenId, Status status);
     event CoaLinked(uint256 indexed tokenId, address indexed coa, uint256 coaTokenId);
@@ -100,6 +117,10 @@ contract ArtworkRegistry is ArtwallUpgradeable, IERC2981 {
     error RoyaltyAboveCap(uint96 bps);
     error TagAlreadyBound(bytes32 nfcTagUidHash);
     error TagAlreadySet(uint256 tokenId, bytes32 existing);
+    error TagRetired(bytes32 nfcTagUidHash, uint256 formerTokenId);
+    error NoTagToReplace(uint256 tokenId);
+    error SameTag(bytes32 nfcTagUidHash);
+    error BadReplaceReason(uint8 reason);
     error ZeroAddress();
     error CoaNotAllowed(address coa);
     error RoyaltyWithoutReceiver(uint96 bps);
@@ -187,8 +208,9 @@ contract ArtworkRegistry is ArtwallUpgradeable, IERC2981 {
         // royalty" while the record says one is owed.
         if (royaltyBps != 0 && royaltyReceiver == address(0)) revert RoyaltyWithoutReceiver(royaltyBps);
         if (nfcTagUidHash != bytes32(0)) {
-            if (artworkByNfcTagHash[nfcTagUidHash] != 0) revert TagAlreadyBound(nfcTagUidHash);
+            _requireFreeTag(nfcTagUidHash);
             artworkByNfcTagHash[nfcTagUidHash] = tokenId;
+            _nfcTagHistory[tokenId].push(nfcTagUidHash);
         }
 
         _artworks[tokenId] = Artwork({
@@ -229,10 +251,64 @@ contract ArtworkRegistry is ArtwallUpgradeable, IERC2981 {
         require(nfcTagUidHash != bytes32(0), "tag hash is zero");
         // Carries the stored hash so a gateway resubmitting after a lost receipt can tell "already done" from "different tag".
         if (a.nfcTagUidHash != bytes32(0)) revert TagAlreadySet(tokenId, a.nfcTagUidHash);
-        if (artworkByNfcTagHash[nfcTagUidHash] != 0) revert TagAlreadyBound(nfcTagUidHash);
+        _requireFreeTag(nfcTagUidHash);
         a.nfcTagUidHash = nfcTagUidHash;
         artworkByNfcTagHash[nfcTagUidHash] = tokenId;
+        _nfcTagHistory[tokenId].push(nfcTagUidHash);
         emit NfcTagBound(tokenId, nfcTagUidHash);
+    }
+
+    /**
+     * @notice Rule 15: put a new chip on an artwork that already has one (the
+     *         old chip was damaged, lost or tampered with). The old hash is
+     *         retired for good and both stay in the artwork's tag history; the
+     *         replacement is its own event, never an overwrite of the record.
+     * @dev    Admin-only (the Safe), not the operator: moving an artwork's
+     *         physical proof to another chip is exactly what a stolen hot key
+     *         would want to do. Replacements are rare, so a multisig signature
+     *         each time is the right cost.
+     */
+    function replaceNfcTag(uint256 tokenId, bytes32 newHash, uint8 reason) external whenNotPaused onlyAdmin {
+        Artwork storage a = _artworks[tokenId];
+        if (!a.exists) revert UnknownArtwork(tokenId);
+        bytes32 oldHash = a.nfcTagUidHash;
+        if (oldHash == bytes32(0)) revert NoTagToReplace(tokenId);
+        require(newHash != bytes32(0), "tag hash is zero");
+        if (newHash == oldHash) revert SameTag(newHash);
+        if (reason < REPLACE_DAMAGED || reason > REPLACE_OTHER) revert BadReplaceReason(reason);
+        _requireFreeTag(newHash);
+
+        // An artwork tagged before this upgrade has no history yet: start it
+        // with the tag being replaced so the record is complete.
+        bytes32[] storage history = _nfcTagHistory[tokenId];
+        if (history.length == 0) history.push(oldHash);
+
+        delete artworkByNfcTagHash[oldHash];
+        retiredNfcTagOf[oldHash] = tokenId;
+        a.nfcTagUidHash = newHash;
+        artworkByNfcTagHash[newHash] = tokenId;
+        history.push(newHash);
+        emit NfcTagReplaced(tokenId, oldHash, newHash, reason);
+    }
+
+    /// @notice Every tag hash the artwork has carried, oldest first; the last
+    ///         is the current one. Empty for an artwork never tagged.
+    function nfcTagHistory(uint256 tokenId) external view returns (bytes32[] memory) {
+        bytes32[] memory history = _nfcTagHistory[tokenId];
+        bytes32 current = _artworks[tokenId].nfcTagUidHash;
+        // Tagged before the rule 15 upgrade and never replaced: history was not kept yet.
+        if (history.length == 0 && current != bytes32(0)) {
+            history = new bytes32[](1);
+            history[0] = current;
+        }
+        return history;
+    }
+
+    /// @dev A hash may be bound only if no artwork holds it and it was never retired.
+    function _requireFreeTag(bytes32 nfcTagUidHash) private view {
+        if (artworkByNfcTagHash[nfcTagUidHash] != 0) revert TagAlreadyBound(nfcTagUidHash);
+        uint256 former = retiredNfcTagOf[nfcTagUidHash];
+        if (former != 0) revert TagRetired(nfcTagUidHash, former);
     }
 
     /// @notice Royalty config IS mutable (unlike history): a receiver address
