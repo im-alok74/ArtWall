@@ -3,6 +3,7 @@ import { runOutbox } from "@/features/blockchain/outbox-core";
 import { pgOutboxStore } from "@/features/blockchain/outbox-store";
 import { ChainConfigError, kindsFor, outboxChainConfig, verifyOutboxContracts, viemOutboxChain } from "@/features/blockchain/outbox-chain";
 import { alertAdmins } from "@/features/physical-wall/notifications";
+import { pipelineState } from "@/features/blockchain/pipeline-pause";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -15,6 +16,9 @@ export const maxDuration = 60;
  */
 export async function GET(request: Request) {
   return runCron("chain-outbox", request, async () => {
+    // 0102: an admin paused the pipeline. Nothing is sent; queued writes wait.
+    const pause = await pipelineState();
+    if (pause.paused) return { processed: 0, skipped: "paused", reason: pause.reason };
     const now = new Date();
     const day = now.toISOString().slice(0, 10);
     let cfg: ReturnType<typeof outboxChainConfig>;

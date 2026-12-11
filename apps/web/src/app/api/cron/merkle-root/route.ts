@@ -1,3 +1,4 @@
+import { pipelineState } from "@/features/blockchain/pipeline-pause";
 import { eq, and } from "drizzle-orm";
 
 import { runCron } from "@/lib/cron";
@@ -55,6 +56,10 @@ async function confirmSubmittedRoots(): Promise<number> {
 export async function GET(request: Request) {
   return runCron("merkle-root", request, async () => {
     const confirmed = await confirmSubmittedRoots();
+    // 0102: paused by an admin. Roots already sent are still confirmed (a read);
+    // nothing new is batched or anchored until it is resumed.
+    const pause = await pipelineState();
+    if (pause.paused) return { processed: 0, errors: 0, root: null, confirmed, skipped: "paused", reason: pause.reason };
     // BC-2.06: give previously-failed anchors (RPC outage, transient signer
     // error) another shot before batching a new root — same cron, bounded.
     const retried = await retryFailedRoots();

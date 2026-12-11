@@ -257,7 +257,8 @@ switched on are not back-filled.
 | Situation | Action |
 |---|---|
 | Chain writes stopped by the allowlist | Read the alert: fix the named `*_ADDRESS` or `CHAIN_ALLOWED_CONTRACTS`, or grant the missing role from the Safe. Nothing was sent; the queue drains on the next run. |
-| Stop new chain writes now | Set `CHAIN_OUTBOX_ENABLED=false` (rows already queued stay; the worker keeps draining them unless you also unset `CHAIN_OPERATOR_KMS_KEY_ID` / `CHAIN_OPERATOR_PRIVATE_KEY`). |
+| Stop the app's chain writes now | Blockchain Admin console > Chain writes > **Pause chain writes** (needs a reason; audited; migration 0102). The outbox worker sends nothing and the merkle-root cron anchors nothing new; writes keep being queued and go out on **Resume**. If the switch cannot be read, the crons treat it as paused. |
+| Stop queueing new chain writes | Set `CHAIN_OUTBOX_ENABLED=false` (rows already queued stay; the worker keeps draining them unless paused or you also unset `CHAIN_OPERATOR_KMS_KEY_ID` / `CHAIN_OPERATOR_PRIVATE_KEY`). |
 | Stop everything on chain | Pauser (the Safe) calls `pause()` on each proxy. All Phase 1 writes revert while paused. |
 | Bad contract logic | Schedule an upgrade (`scheduleUpgrade`), wait the 2-day timelock, `upgradeToAndCall`. On testnet it is usually faster to redeploy and update the addresses. |
 | Daily cap used up | The outbox defers capped writes to just after 00:00 UTC without spending an attempt, and alerts the admins once that day. If real volume caused it, the Safe raises it with `setDailyWriteCap`. If not (a leaked operator key may have spent it): the pauser `pause()`s the proxies, the Safe revokes `OPERATOR_ROLE` from the old key and grants a new one, then calls `setDailyWriteCap` (setting it again also covers the case where the leak lowered nothing but you want a fresh value) and `unpause()`s. Writes counted today stay counted until 00:00 UTC. |
@@ -282,7 +283,7 @@ nothing, reports `reorgAt` on every run and alerts the admins. To resume:
 
 - The KMS signer is unit tested and sends real transactions through a local node with a KMS-shaped signer, but it has not been run against a real AWS KMS key.
 - A reorg deeper than the indexer's 3-block depth is detected but not repaired automatically (see Reorg above), and the outbox does not re-check writes it already confirmed.
-- The Chain writes page (Blockchain Admin console) shows the queue, the indexer block and wiring, and can retry a dead write. It cannot pause the pipeline (that is still the `CHAIN_OUTBOX_ENABLED` setting) and has not been looked at in a browser.
+- The Chain writes page (Blockchain Admin console) shows the queue, the indexer block, wiring and each contract's on-chain `paused()` and daily write cap, can retry a dead write and can pause or resume the app's chain writes. It cannot pause the contracts (the Safe does) and has not been looked at in a browser.
 - Settlement is primary-sale only, with `wallOwnerBps` = 0 (decided 2026-12-09: wall owners earn
   the booking fee only at launch; no sales share; resale deferred). Reasons: marketplace orders
   carry no wall attribution (`order_items` has no slot), the venue share rate is still the

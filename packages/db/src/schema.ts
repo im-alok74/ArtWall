@@ -1809,3 +1809,12 @@ export const artworkRoyalties = pgTable("artwork_royalties", {
   requestId: text("request_id").notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** 0102: the app's chain pipeline switch (one row). The Safe's pause() stops the contracts themselves. */
+export const chainPipelineState = pgTable("chain_pipeline_state", {
+  id: smallint("id").primaryKey().default(1),
+  paused: boolean("paused").notNull().default(false),
+  reason: text("reason"),
+  changedBy: text("changed_by"),
+  changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
+});

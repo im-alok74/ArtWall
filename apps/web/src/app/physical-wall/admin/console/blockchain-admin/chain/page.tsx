@@ -3,6 +3,9 @@ import { desc, eq, inArray, or, and, gt, sql } from "drizzle-orm";
 
 import { attention, chainWiring } from "@/features/blockchain-admin/chain-queue";
 import { RetryChainWriteButton } from "@/features/blockchain-admin/retry-button";
+import { ChainPauseButton } from "@/features/blockchain-admin/pause-button";
+import { readContractStatuses } from "@/features/blockchain/contract-status";
+import { pipelineState } from "@/features/blockchain/pipeline-pause";
 import { Page, Stat, Table } from "@/features/blockchain-admin/ui";
 import { requireAnyAdminRolePage } from "@/features/physical-wall/authorize";
 import { db } from "@/lib/db/index";
@@ -42,6 +45,7 @@ export default async function ChainWritesPage() {
     db.select().from(chainIndexCursor).where(eq(chainIndexCursor.name, "chain")).limit(1),
   ]);
 
+  const [pause, contracts] = await Promise.all([pipelineState(), readContractStatuses()]);
   const now = new Date();
   const by = (s: string) => counts.find((c) => c.status === s)?.n ?? 0;
   const wiring = chainWiring(process.env);
@@ -54,8 +58,16 @@ export default async function ChainWritesPage() {
   return (
     <Page
       title="Chain writes"
-      scope="Read-only view of the on-chain write queue (chain_outbox) and the event indexer, plus one action: Retry on a dead write, which requeues it and is recorded in the audit log. Wiring shows whether settings are present, never their values."
+      scope="The on-chain write queue (chain_outbox) and the event indexer, with two actions, both recorded in the audit log: Retry on a dead write, and Pause or Resume the app's chain writes (the outbox worker and the daily root anchoring; writes stay queued while paused). Stopping the contracts themselves is the Safe's pause() on each proxy; the app never holds that key. Wiring shows whether settings are present, never their values."
     >
+      <div className="flex flex-wrap items-end gap-4">
+        <Stat
+          label="App chain writes"
+          value={pause.paused ? `paused${pause.reason ? `: ${pause.reason}` : ""}` : "running"}
+        />
+        <ChainPauseButton paused={pause.paused} />
+      </div>
+
       <div className="grid gap-3 sm:grid-cols-4">
         <Stat label="Pending" value={by("pending")} />
         <Stat label="Submitted" value={by("submitted")} />
@@ -82,6 +94,18 @@ export default async function ChainWritesPage() {
           <span key="t" className="font-mono text-xs">{short(r.txHash, 14)}</span>,
           new Date(r.updatedAt).toLocaleString("en-IN"),
           r.status === "dead" ? <RetryChainWriteButton key="b" id={r.id} /> : "",
+        ])}
+      />
+
+      <Table
+        title="Contracts on chain"
+        head={["Contract", "Address", "Paused on chain", "Daily write cap"]}
+        empty="No contract addresses are set."
+        rows={contracts.map((c) => [
+          c.name,
+          <span key="a" className="font-mono text-xs">{c.address}</span>,
+          c.paused === null ? "could not read" : c.paused ? "yes (the Safe paused it)" : "no",
+          c.dailyWriteCap ?? "could not read",
         ])}
       />
 
