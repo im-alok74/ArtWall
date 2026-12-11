@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { keccak256, toBytes } from "viem";
 
-import { settlementPayload, artworkRegisterPayload, ownershipTransferPayload, nfcBindPayload } from "@/features/blockchain/outbox-calls";
+import { settlementPayload, artworkRegisterPayload, ownershipTransferPayload, nfcBindPayload, type OutboxKind } from "@/features/blockchain/outbox-calls";
 import { normaliseNfcUid } from "@/lib/blockchain/ntag424";
 
 /**
@@ -49,9 +49,12 @@ export function splitBps(item: Pick<SaleItem, "unitPricePaise" | "platformFeePai
 
 export interface OutboxWrite {
   idempotencyKey: string;
-  kind: "artwork_register" | "settlement" | "ownership_transfer" | "nfc_bind";
+  kind: OutboxKind;
   payload: unknown;
 }
+
+/** The registry row every later write about this artwork waits on. */
+export const artworkRegisterKey = (artworkId: string) => `artwork:${tokenIdFor(artworkId)}`;
 
 /** Hand the artwork to the buyer's linked wallet. Only called when the buyer has one; nobody gets a pseudonym owner here. */
 export function buildTransferWrite(orderItemId: string, artworkId: string, buyerWallet: string): OutboxWrite {
