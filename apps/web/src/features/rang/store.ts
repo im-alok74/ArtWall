@@ -31,9 +31,9 @@ export async function moveRang(client: PoolClient, userId: string, amountPaise: 
   const { rows } = await client.query<{ balance_paise: string }>(`select balance_paise from rang_accounts where user_id = $1 for update`, [userId]);
   if (amountPaise < 0 && Number(rows[0].balance_paise) + amountPaise < 0) throw new PreconditionError("That is more Rang than the wallet holds.");
   const ins = await client.query(
-    `insert into rang_entries (id, user_id, amount_paise, kind, source_ref, note) values ($1, $2, $3, $4, $5, $6)
+    `insert into rang_entries (id, user_id, direction, amount_paise, kind, source_ref, note) values ($1, $2, $3, $4, $5, $6, $7)
      on conflict (source_ref) do nothing returning id`,
-    [newId("rang"), userId, amountPaise, kind, sourceRef, note]
+    [newId("rang"), userId, amountPaise > 0 ? "credit" : "debit", Math.abs(amountPaise), kind, sourceRef, note]
   );
   if ((ins.rowCount ?? 0) === 0) return false;
   await client.query(`update rang_accounts set balance_paise = balance_paise + $2, updated_at = now() where user_id = $1`, [userId, amountPaise]);

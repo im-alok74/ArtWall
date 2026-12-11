@@ -29,7 +29,9 @@ create table if not exists rang_accounts (
 create table if not exists rang_entries (
   id text primary key,
   user_id text not null references rang_accounts (user_id) on delete restrict,
-  amount_paise bigint not null check (amount_paise <> 0),
+  -- Money is never negative (DB-2.08): the amount is positive and the direction says which way it moved.
+  direction text not null check (direction in ('credit', 'debit')),
+  amount_paise bigint not null check (amount_paise > 0),
   kind text not null check (kind in ('earning', 'withdrawal', 'withdrawal_reversed', 'spend', 'spend_refunded')),
   -- What caused it (payout:<id>, withdrawal:<id>, ...): written once per source.
   source_ref text not null unique,

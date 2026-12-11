@@ -15,7 +15,8 @@ export async function walletFor(userId: string): Promise<WalletView> {
   const [acc, entries, wds, idv] = await Promise.all([
     pool.query<{ balance_paise: string }>(`select balance_paise from rang_accounts where user_id = $1`, [userId]),
     pool.query<{ id: string; amount_paise: string; kind: string; note: string | null; created_at: Date }>(
-      `select id, amount_paise, kind, note, created_at from rang_entries where user_id = $1 order by created_at desc limit 100`,
+      `select id, case when direction = 'debit' then -amount_paise else amount_paise end as amount_paise, kind, note, created_at
+       from rang_entries where user_id = $1 order by created_at desc limit 100`,
       [userId]
     ),
     pool.query<{ id: string; amount_paise: string; status: string; note: string | null; created_at: Date }>(
