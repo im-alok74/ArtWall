@@ -109,6 +109,9 @@ contract MerkleVerifierTest is Test {
 
     function test_rootIsPermanentAndSinglePost() public {
         (bytes32 root, uint64 day) = _post();
+        // Move to the next day so the day itself is valid; the only reason
+        // left to refuse is that this exact root was already posted.
+        vm.warp(block.timestamp + 1 days);
         vm.prank(anchor);
         vm.expectRevert(abi.encodeWithSelector(MerkleVerifier.RootAlreadyPosted.selector, root));
         mv.postRoot(root, day + 1, 4);
