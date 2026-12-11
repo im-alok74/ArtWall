@@ -18,7 +18,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   try {
     const proof = await getCertificateProof(id.data);
     if (!proof) return NextResponse.json({ error: "No Merkle proof for this certificate yet" }, { status: 404 });
-    return NextResponse.json(proof);
+    // Transaction hashes are not public; the proof itself verifies without one.
+    return NextResponse.json({ ...proof, rootTxHash: undefined });
   } catch (error) {
     console.error("[coa] proof", error);
     return NextResponse.json({ error: "Could not load the proof" }, { status: 500 });

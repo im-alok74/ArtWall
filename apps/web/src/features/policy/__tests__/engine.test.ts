@@ -113,37 +113,44 @@ describe("canExhibit (section 14 hard gate)", () => {
 
 describe("canSecondarySell", () => {
   it("allows a published, verified, COA'd work", () => {
-    expect(canSecondarySell({ trust: FULL_TRUST, isPublished: true }).allow).toBe(true);
+    expect(canSecondarySell({ trust: FULL_TRUST, isPublished: true, artworkBlocked: false }).allow).toBe(true);
   });
   it("denies an unpublished work", () => {
-    expect(canSecondarySell({ trust: FULL_TRUST, isPublished: false }).reasons).toContain(
+    expect(canSecondarySell({ trust: FULL_TRUST, isPublished: false, artworkBlocked: false }).reasons).toContain(
       "ARTWORK_NOT_PUBLISHED"
     );
   });
   it("denies without identity verification", () => {
     expect(
-      canSecondarySell({ trust: { ...FULL_TRUST, identityVerified: false }, isPublished: true }).reasons
+      canSecondarySell({ trust: { ...FULL_TRUST, identityVerified: false }, isPublished: true, artworkBlocked: false }).reasons
     ).toContain("IDENTITY_NOT_VERIFIED");
   });
   it("denies without a COA", () => {
     expect(
-      canSecondarySell({ trust: { ...FULL_TRUST, coaIssued: false }, isPublished: true }).reasons
+      canSecondarySell({ trust: { ...FULL_TRUST, coaIssued: false }, isPublished: true, artworkBlocked: false }).reasons
     ).toContain("COA_NOT_ISSUED");
+  });
+});
+
+describe("blocked artworks", () => {
+  it("canSecondarySell and canList refuse a staff-blocked work", () => {
+    expect(canSecondarySell({ trust: FULL_TRUST, isPublished: true, artworkBlocked: true }).reasons).toContain("ARTWORK_BLOCKED");
+    expect(canList({ trust: FULL_TRUST, isPublished: true, alreadyListed: false, artworkBlocked: true }).reasons).toContain("ARTWORK_BLOCKED");
   });
 });
 
 describe("canList", () => {
   it("allows a published, verified, curated, unlisted work", () => {
-    expect(canList({ trust: FULL_TRUST, isPublished: true, alreadyListed: false }).allow).toBe(true);
+    expect(canList({ trust: FULL_TRUST, isPublished: true, alreadyListed: false, artworkBlocked: false }).allow).toBe(true);
   });
   it("denies without curation approval", () => {
     expect(
-      canList({ trust: { ...FULL_TRUST, curationApproved: false }, isPublished: true, alreadyListed: false })
+      canList({ trust: { ...FULL_TRUST, curationApproved: false }, isPublished: true, alreadyListed: false, artworkBlocked: false })
         .reasons
     ).toContain("CURATION_NOT_APPROVED");
   });
   it("denies a work already listed", () => {
-    expect(canList({ trust: FULL_TRUST, isPublished: true, alreadyListed: true }).reasons).toContain(
+    expect(canList({ trust: FULL_TRUST, isPublished: true, alreadyListed: true, artworkBlocked: false }).reasons).toContain(
       "ALREADY_LISTED"
     );
   });
@@ -196,6 +203,7 @@ describe("Master Eligibility Matrix: canSecondarySell (isPublished x identityVer
       const d = canSecondarySell({
         trust: { ...FULL_TRUST, identityVerified, coaIssued },
         isPublished,
+        artworkBlocked: false,
       });
       const check = expectReasons(
         isPublished && identityVerified && coaIssued,
@@ -231,6 +239,7 @@ describe("Master Eligibility Matrix: canList (isPublished x identityVerified x c
         trust: { ...FULL_TRUST, identityVerified, curationApproved },
         isPublished,
         alreadyListed,
+        artworkBlocked: false,
       });
       const shouldAllow = isPublished && identityVerified && curationApproved && !alreadyListed;
       expect(d.allow).toBe(shouldAllow);

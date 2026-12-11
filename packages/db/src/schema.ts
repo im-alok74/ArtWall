@@ -164,6 +164,14 @@ export const artworks = pgTable("artworks", {
    * which can accumulate several certificate versions along one path.
    */
   certificationPath: text("certification_path").notNull().default("lazy"),
+  /** Artist-stated facts (0101), all optional. edition_number needs edition_size and stays within it. */
+  weightGrams: integer("weight_grams"),
+  condition: text("condition").$type<"new" | "excellent" | "good" | "fair">(),
+  editionSize: integer("edition_size"),
+  editionNumber: integer("edition_number"),
+  isSigned: boolean("is_signed").notNull().default(false),
+  /** 0102: false = the artist does not want this work exhibited (shows, virtual walls). */
+  exhibitionOptIn: boolean("exhibition_opt_in").notNull().default(true),
   // search_tsv: generated tsvector owned by Postgres (0018), deliberately not
   // modelled so select() on artworks doesn't ship it. Query it in raw SQL.
   createdAt: timestamp("createdAt").notNull().defaultNow(),
@@ -735,6 +743,10 @@ export const pwAuditLog = pgTable("pw_audit_log", {
   at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
   /** SEC-2.11 (0044): the caller's IP, when written from a request context. */
   actorIp: text("actor_ip"),
+  /** 0099: the caller's user agent, when written from a request context. */
+  userAgent: text("user_agent"),
+  /** 0099: a written reason, required for destructive staff actions. */
+  justification: text("justification"),
 });
 
 /* ── Production readiness (migration 0009) ──────────────────────────────────── */
@@ -1079,7 +1091,28 @@ export const artworkBlocks = pgTable("artwork_blocks", {
   liftedAt: timestamp("lifted_at", { withTimezone: true }),
 });
 
+/** The artist's declaration accepted at publish (0096). One row per artwork and version; append-only. */
+export const artworkDeclarations = pgTable("artwork_declarations", {
+  id: text("id").primaryKey(),
+  artworkId: text("artwork_id").notNull(),
+  userId: text("user_id"),
+  version: text("version").notNull(),
+  acceptedAt: timestamp("accepted_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** Append-only audit trail of every exhibition lifecycle move (BE-3.08, 0051). */
+/** A visitor report on an artwork, exhibition or profile (0098). Append-only except status. */
+export const contentReports = pgTable("content_reports", {
+  id: text("id").primaryKey(),
+  subjectType: text("subject_type").notNull().$type<"artwork" | "exhibition" | "profile">(),
+  subjectId: text("subject_id").notNull(),
+  reporterUserId: text("reporter_user_id"),
+  reason: text("reason").notNull(),
+  note: text("note"),
+  status: text("status").notNull().default("open"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const exhibitionTransitions = pgTable("exhibition_transitions", {
   id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
   exhibitionId: text("exhibition_id").notNull(),
@@ -1713,6 +1746,8 @@ export const artworkOffers = pgTable("artwork_offers", {
   status: text("status").notNull().default("pending"),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   respondedAt: timestamp("responded_at", { withTimezone: true }),
+  /** 0103: head row only. The checkout that is paying for this accepted offer. */
+  usedOrderId: text("used_order_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

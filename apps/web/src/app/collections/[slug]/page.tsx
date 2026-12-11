@@ -5,19 +5,24 @@ import { notFound } from "next/navigation";
 import { CloudinaryImage as Image } from "@/components/media/cloudinary-image";
 import { formatBps, formatINR } from "@/features/physical-wall/money";
 import { getPublicCollection } from "@/features/collections/actions";
-import { getCuratorAttribution } from "@/features/curators/actions";
 import { JsonLd } from "@/components/seo/json-ld";
-import { features } from "@/config/site";
+import { features, siteConfig } from "@/config/site";
+import { collectionJsonLd } from "@/lib/public-json-ld";
 import { AddCollectionToCartButton } from "@/features/orders/components/cart-buttons";
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
   const collection = await getPublicCollection(slug);
-  if (!collection) return { title: "Collection not found" };
+  if (!collection) return { title: "Collection not found", robots: { index: false, follow: false } };
+  const title = collection.title;
+  const description = collection.thesis ?? collection.description ?? `${collection.title} — an ArtWall collection.`;
+  const canonical = `/collections/${collection.slug}`;
+  const image = collection.artworks.find((a) => a.imageUrl)?.imageUrl;
   return {
-    title: collection.title,
-    description: collection.thesis ?? collection.description ?? `${collection.title} — an ArtWall collection.`,
-    alternates: { canonical: `/collections/${collection.slug}` },
+    title,
+    description,
+    alternates: { canonical },
+    openGraph: { title, description, url: canonical, siteName: siteConfig.name, images: image ? [{ url: image }] : undefined },
   };
 }
 
@@ -30,7 +35,7 @@ export default async function PublicCollectionPage({ params }: { params: Promise
   const isArtist = collection.type === "ARTIST";
 
   // Only curated collections carry a commission; everything else skips the query.
-  const curator = isCurator ? await getCuratorAttribution(collection.ownerId) : null;
+  const curator = collection.curator;
 
   return (
     <div className="mx-auto max-w-5xl px-6 py-16">
@@ -121,14 +126,7 @@ export default async function PublicCollectionPage({ params }: { params: Promise
         )}
       </div>
 
-      <JsonLd
-        data={{
-          "@context": "https://schema.org",
-          "@type": "CollectionPage",
-          name: collection.title,
-          description: collection.thesis ?? collection.description ?? undefined,
-        }}
-      />
+      <JsonLd data={collectionJsonLd(collection)} />
     </div>
   );
 }

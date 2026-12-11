@@ -10,6 +10,7 @@ import {
   ARTWORK_MEDIUMS,
   categoryLabel,
 } from "@/features/marketplace/categories";
+import { DECLARATION_TEXT } from "@/features/artworks/declaration";
 import { ImageDrop } from "@/features/upload/image-drop";
 import type { FieldErrors } from "@/lib/form-result";
 
@@ -25,6 +26,12 @@ export interface EditableArtwork {
   pricePaise: number | null;
   isPublic: boolean;
   imageUrl: string | null;
+  weightGrams?: number | null;
+  condition?: string | null;
+  editionSize?: number | null;
+  editionNumber?: number | null;
+  isSigned?: boolean;
+  exhibitionOptIn?: boolean;
 }
 
 /** Add a work, or edit `artwork`. Editing never forces older records to fill new fields. */
@@ -57,7 +64,14 @@ export function ArtworkForm({ artwork }: { artwork?: EditableArtwork } = {}) {
         status: formData.get("status"),
         category: formData.get("category") ?? undefined,
         price: formData.get("price") ?? undefined,
+        weightGrams: formData.get("weightGrams") ?? undefined,
+        condition: formData.get("condition") ?? undefined,
+        editionSize: formData.get("editionSize") ?? undefined,
+        editionNumber: formData.get("editionNumber") ?? undefined,
+        isSigned: formData.get("isSigned") === "on",
+        exhibitionOptIn: formData.get("exhibitionOptIn") === "on",
         isPublic: formData.get("isPublic") === "on",
+        declarationAccepted: formData.get("declarationAccepted") === "on",
         imageUrl: image?.url,
         imagePublicId: image?.publicId,
       };
@@ -207,6 +221,41 @@ export function ArtworkForm({ artwork }: { artwork?: EditableArtwork } = {}) {
           </select>
         </label>
       </div>
+      <div className="grid gap-5 md:grid-cols-2">
+        <label className="text-studio-ink flex flex-col gap-2 text-sm font-medium">
+          Weight (grams, optional)
+          <input className="studio-input" {...fieldProps(fieldErrors, "weightGrams")} type="number" min={1} step={1} defaultValue={artwork?.weightGrams ?? undefined} />
+          <FieldError errors={fieldErrors} name="weightGrams" />
+        </label>
+        <label className="text-studio-ink flex flex-col gap-2 text-sm font-medium">
+          Condition (optional)
+          <select className="studio-input" name="condition" defaultValue={artwork?.condition ?? ""}>
+            <option value="">Not set</option>
+            <option value="new">New</option>
+            <option value="excellent">Excellent</option>
+            <option value="good">Good</option>
+            <option value="fair">Fair</option>
+          </select>
+        </label>
+        <label className="text-studio-ink flex flex-col gap-2 text-sm font-medium">
+          Edition size (optional)
+          <input className="studio-input" {...fieldProps(fieldErrors, "editionSize")} type="number" min={1} step={1} defaultValue={artwork?.editionSize ?? undefined} />
+          <FieldError errors={fieldErrors} name="editionSize" />
+        </label>
+        <label className="text-studio-ink flex flex-col gap-2 text-sm font-medium">
+          Edition number (optional)
+          <input className="studio-input" {...fieldProps(fieldErrors, "editionNumber")} type="number" min={1} step={1} defaultValue={artwork?.editionNumber ?? undefined} />
+          <FieldError errors={fieldErrors} name="editionNumber" />
+        </label>
+      </div>
+      <label className="text-studio-ink flex items-center gap-2 text-sm font-medium">
+        <input type="checkbox" name="isSigned" defaultChecked={artwork?.isSigned ?? false} />
+        Signed by the artist
+      </label>
+      <label className="text-studio-ink flex items-center gap-2 text-sm font-medium">
+        <input type="checkbox" name="exhibitionOptIn" defaultChecked={artwork?.exhibitionOptIn ?? true} />
+        Allow this work to be shown in exhibitions
+      </label>
       <label className="text-studio-ink flex flex-col gap-2 text-sm font-medium">
         Category
         <select className="studio-input" name="category" defaultValue={artwork?.category ?? ""}>
@@ -258,6 +307,22 @@ export function ArtworkForm({ artwork }: { artwork?: EditableArtwork } = {}) {
           </span>
         </span>
       </label>
+      {!artwork?.isPublic && (
+        <label className="border-studio-border bg-studio-bg text-studio-ink flex items-start gap-3 rounded-xl border p-4 text-sm">
+          <input
+            className="mt-0.5 size-4 accent-[var(--studio-accent)]"
+            type="checkbox"
+            name="declarationAccepted"
+          />
+          <span>
+            <span className="font-medium">{DECLARATION_TEXT}</span>
+            <span className="text-studio-muted mt-1 block text-xs leading-5">
+              Needed only when this work is shown publicly.
+            </span>
+            <FieldError errors={fieldErrors} name="declarationAccepted" />
+          </span>
+        </label>
+      )}
       {error && (
         <p role="alert" className="text-destructive text-sm">
           {error}

@@ -24,6 +24,8 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db/index";
 import { artistProfiles, artworks, collectionArtworks, collections, curators } from "@/lib/db/schema";
 import { canAddArtworkToCollection, canManageCollection, canViewCollection, type CollectionType } from "@/features/collections/policy";
+import { getCuratorAttribution } from "@/features/curators/actions";
+import { notBlocked } from "@/features/marketplace/not-blocked";
 import { discoverArtworks, type MarketplaceItem } from "@/features/marketplace/actions";
 import { attempt, parseInput, PreconditionError, readSafely, type Result } from "@/features/physical-wall/actions/shared";
 
@@ -502,7 +504,7 @@ export async function getCollectionsForArtwork(artworkId: string) {
  */
 async function getCollectionArtworkRows(collectionId: string, publicOnly: boolean) {
   const visibility = publicOnly
-    ? [eq(artworks.isPublic, true), eq(artistProfiles.published, true)]
+    ? [eq(artworks.isPublic, true), eq(artistProfiles.published, true), notBlocked]
     : [];
   return db
     .select({
@@ -552,7 +554,18 @@ export async function getPublicCollection(slug: string) {
     if (!decision.allow) return null;
 
     const artworkRows = await getCollectionArtworkRows(row.id, true);
-    return { ...row, artworks: artworkRows };
+    // Named fields: the owner's user id stays server-side; the curator is resolved here.
+    return {
+      id: row.id,
+      slug: row.slug,
+      type: row.type,
+      title: row.title,
+      description: row.description,
+      thesis: row.thesis,
+      isFeatured: row.isFeatured,
+      artworks: artworkRows,
+      curator: row.type === "CURATOR" ? await getCuratorAttribution(row.ownerId) : null,
+    };
   });
 }
 

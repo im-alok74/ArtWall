@@ -10,11 +10,12 @@ import { auth } from "@/lib/auth";
 import { expireCatalog } from "@/lib/catalog-cache";
 import { isOwnAsset } from "@/lib/cloudinary";
 import { db } from "@/lib/db/index";
-import { artworks, orderItems } from "@/lib/db/schema";
+import { artworkDeclarations, artworks, orderItems, provenanceEvents } from "@/lib/db/schema";
 import { ARTWORK_CATEGORIES } from "@/features/marketplace/categories";
 import { toPaise } from "@/features/physical-wall/money";
 import { canPublishArtwork } from "@/features/policy/engine";
 import { logPolicyDecision } from "@/features/policy/log";
+import { DECLARATION_VERSION } from "@/features/artworks/declaration";
 import { assertArtworkTransition, type LifecycleStatus } from "@/features/artworks/state-machine";
 import { formFail, formInvalid, type FormResult } from "@/lib/form-result";
 
@@ -44,6 +45,25 @@ async function assertCanPublish(
   }
 }
 
+const DECLARATION_REQUIRED = "Please confirm the declaration to publish this work.";
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** Record that the artist accepted the current declaration; once per artwork and version. */
+async function recordDeclaration(tx: Tx, artworkId: string, userId: string) {
+  await tx
+    .insert(artworkDeclarations)
+    .values({ id: randomUUID(), artworkId, userId, version: DECLARATION_VERSION })
+    .onConflictDoNothing();
+}
+
+/** The first publish of a work opens its provenance timeline; republishing adds nothing (unique index, 0100). */
+async function recordGenesis(tx: Tx, artworkId: string, userId: string) {
+  await tx
+    .insert(provenanceEvents)
+    .values({ id: `prov_${randomUUID()}`, artworkId, eventType: "created", actorId: userId, label: "Published on ArtWall" })
+    .onConflictDoNothing();
+}
+
 async function getUserId() {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session?.user) throw new Error("Unauthorized");
@@ -56,6 +76,22 @@ const optionalText = (max: number) =>
     .max(max)
     .optional()
     .transform((value) => value || null);
+/** A whole number in range typed as text or number; blank is "not given" (null). */
+function optionalInt(label: string, min: number, max: number) {
+  return z
+    .union([z.string(), z.number()])
+    .optional()
+    .transform((value, ctx) => {
+      if (value === undefined || String(value).trim() === "") return null;
+      const n = Number(value);
+      if (!Number.isInteger(n) || n < min || n > max) {
+        ctx.addIssue({ code: "custom", message: `${label} must be a whole number from ${min} to ${max}.` });
+        return z.NEVER;
+      }
+      return n;
+    });
+}
+
 const artworkSchema = z.object({
   title: z.string().trim().min(1).max(160),
   year: z.coerce.number().int().min(1000).max(3000).optional(),
@@ -76,7 +112,18 @@ const artworkSchema = z.object({
     .transform((value) => value || null)
     .pipe(z.string().url().nullable()),
   imagePublicId: optionalText(500),
+  weightGrams: optionalInt("Weight", 1, 1_000_000),
+  condition: z
+    .union([z.enum(["new", "excellent", "good", "fair"]), z.literal("")])
+    .optional()
+    .transform((value) => value || null),
+  editionSize: optionalInt("Edition size", 1, 100_000),
+  editionNumber: optionalInt("Edition number", 1, 100_000),
+  isSigned: z.boolean().optional(),
+  exhibitionOptIn: z.boolean().optional(),
   isPublic: z.boolean().default(true),
+  /** Required to publish a work that is not public yet. */
+  declarationAccepted: z.boolean().optional(),
   status: z.enum(["available", "sold", "reserved"]).default("available"),
   category: z
     .union([z.enum(ARTWORK_CATEGORIES), z.literal("")])
@@ -96,6 +143,9 @@ const artworkSchema = z.object({
       }
       return paise;
     }),
+}).refine((v) => v.editionNumber === null || v.editionNumber === undefined || (v.editionSize != null && v.editionNumber <= v.editionSize), {
+  path: ["editionNumber"],
+  message: "The edition number needs an edition size and cannot be above it.",
 });
 export async function getArtworks() {
   const userId = await getUserId();
@@ -109,7 +159,7 @@ export async function createArtwork(input: unknown): Promise<FormResult> {
   const userId = await getUserId();
   const parsed = artworkSchema.safeParse(input);
   if (!parsed.success) return formInvalid(parsed.error);
-  const { price, ...data } = parsed.data;
+  const { price, declarationAccepted, ...data } = parsed.data;
   if (data.imageUrl && !isOwnAsset(data.imageUrl, "artwall/artwork")) {
     return formFail(
       "That artwork image could not be verified. Please upload it again.",
@@ -124,12 +174,17 @@ export async function createArtwork(input: unknown): Promise<FormResult> {
       { hasTitle: data.title.trim().length > 0, hasImage: Boolean(data.imageUrl) },
       userId
     );
+    if (!declarationAccepted) return formFail(DECLARATION_REQUIRED, "declarationAccepted");
     assertArtworkTransition("lifecycle", "draft", "published");
     lifecycleStatus = "published";
   }
-  await db
-    .insert(artworks)
-    .values({ id: artworkId, userId, ...data, pricePaise: price, lifecycleStatus });
+  await db.transaction(async (tx) => {
+    await tx.insert(artworks).values({ id: artworkId, userId, ...data, pricePaise: price, lifecycleStatus });
+    if (data.isPublic) {
+      await recordDeclaration(tx, artworkId, userId);
+      await recordGenesis(tx, artworkId, userId);
+    }
+  });
   expireCatalog();
   revalidatePath("/studio");
   revalidatePath("/studio/artworks");
@@ -153,7 +208,7 @@ export async function updateArtwork(id: string, input: unknown): Promise<FormRes
   const userId = await getUserId();
   const parsed = artworkSchema.safeParse(input);
   if (!parsed.success) return formInvalid(parsed.error);
-  const { price, ...data } = parsed.data;
+  const { price, declarationAccepted, ...data } = parsed.data;
   const mine = and(eq(artworks.id, id), eq(artworks.userId, userId));
   const [current] = await db.select().from(artworks).where(mine);
   if (!current) return formFail("We couldn't find that artwork.");
@@ -180,21 +235,35 @@ export async function updateArtwork(id: string, input: unknown): Promise<FormRes
   if (data.isPublic) {
     await assertCanPublish(id, { hasTitle: data.title.length > 0, hasImage: Boolean(imageUrl) }, userId);
   }
+  // Newly public: the declaration is part of publishing. Editing an already-public work needs none.
+  const publishing = data.isPublic && !current.isPublic;
+  if (publishing && !declarationAccepted) return formFail(DECLARATION_REQUIRED, "declarationAccepted");
 
-  await db
-    .update(artworks)
-    .set({ ...data, imageUrl, imagePublicId, pricePaise: price, lifecycleStatus, updatedAt: new Date() })
-    .where(mine);
+  await db.transaction(async (tx) => {
+    await tx
+      .update(artworks)
+      .set({ ...data, imageUrl, imagePublicId, pricePaise: price, lifecycleStatus, updatedAt: new Date() })
+      .where(mine);
+    if (publishing) {
+      await recordDeclaration(tx, id, userId);
+      await recordGenesis(tx, id, userId);
+    }
+  });
   expireCatalog();
   revalidatePath("/studio");
   revalidatePath("/studio/artworks");
   revalidatePath(`/artwork/${id}`);
   return { ok: true };
 }
-export async function setArtworkPublic(id: string, isPublic: boolean) {
+export async function setArtworkPublic(id: string, isPublic: boolean, declarationAccepted = false) {
   const userId = await getUserId();
   const [current] = await db
-    .select({ title: artworks.title, imageUrl: artworks.imageUrl, lifecycleStatus: artworks.lifecycleStatus })
+    .select({
+      title: artworks.title,
+      imageUrl: artworks.imageUrl,
+      lifecycleStatus: artworks.lifecycleStatus,
+      isPublic: artworks.isPublic,
+    })
     .from(artworks)
     .where(and(eq(artworks.id, id), eq(artworks.userId, userId)));
   if (!current) throw new Error("Artwork not found");
@@ -217,12 +286,21 @@ export async function setArtworkPublic(id: string, isPublic: boolean) {
       userId
     );
   }
-  const [row] = await db
-    .update(artworks)
-    .set({ isPublic: Boolean(isPublic), lifecycleStatus: nextLifecycle, updatedAt: new Date() })
-    .where(and(eq(artworks.id, id), eq(artworks.userId, userId)))
-    .returning({ id: artworks.id, isPublic: artworks.isPublic });
-  if (!row) throw new Error("Artwork not found");
+  const publishing = isPublic && !current.isPublic;
+  if (publishing && !declarationAccepted) throw new Error(DECLARATION_REQUIRED);
+  const row = await db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(artworks)
+      .set({ isPublic: Boolean(isPublic), lifecycleStatus: nextLifecycle, updatedAt: new Date() })
+      .where(and(eq(artworks.id, id), eq(artworks.userId, userId)))
+      .returning({ id: artworks.id, isPublic: artworks.isPublic });
+    if (!updated) throw new Error("Artwork not found");
+    if (publishing) {
+      await recordDeclaration(tx, id, userId);
+      await recordGenesis(tx, id, userId);
+    }
+    return updated;
+  });
   expireCatalog();
   revalidatePath("/studio/artworks");
   revalidatePath("/studio/tags");

@@ -37,6 +37,33 @@ describe("COA / provenance (BE-1.17 – 1.20)", () => {
     expect(Object.keys(events[0])).not.toContain("actorId");
   });
 
+  it("shows a transaction hash to the owner and admins only, never to the public", async () => {
+    const artist = await makeUser();
+    await makeProfile(artist.id, { wallet: WALLET });
+    const art = await makeArtwork(artist.id);
+    actAs(artist);
+    const issued = await issueCertificate(art);
+    if (!issued.ok) throw new Error(issued.error);
+    const { hash } = issued.data;
+    await q(`update coa_certificates set "tokenId" = '7', "txHash" = '0xminttx' where artwork_id = $1`, [art]);
+    await q(`insert into provenance_events (id, artwork_id, event_type, label, tx_hash) values ($1, $2, 'minted', 'Minted', '0xminttx')`, [tid("prov"), art]);
+
+    expect(await verifyCertificateByHash(hash)).toMatchObject({ txHash: "0xminttx", anchored: true, viewerIsOwner: true });
+
+    const admin = await makeUser("admin");
+    for (const viewer of [null, await makeUser()]) {
+      actAs(viewer);
+      expect(await verifyCertificateByHash(hash)).toMatchObject({ txHash: null, anchored: true, tokenId: "7" });
+    }
+    actAs(admin);
+    expect(await verifyCertificateByHash(hash)).toMatchObject({ txHash: "0xminttx" });
+
+    actAs(null);
+    const events = await getProvenanceTimeline(art);
+    expect(events.some((e) => e.anchored)).toBe(true);
+    expect(JSON.stringify(events)).not.toContain("0xminttx");
+  });
+
   it("others can't issue for, or add provenance to, an artwork they don't own", async () => {
     const owner = await makeUser();
     const art = await makeArtwork(owner.id);

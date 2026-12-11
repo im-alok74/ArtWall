@@ -44,6 +44,8 @@ export interface AuditEntry {
   subjectId?: string | null;
   before?: unknown;
   after?: unknown;
+  /** Why a staff member did this. Required by the destructive admin actions, optional elsewhere. */
+  justification?: string | null;
 }
 
 /**
@@ -62,16 +64,26 @@ async function callerIp(): Promise<string | null> {
   }
 }
 
+/** The caller's user agent (trimmed), or null outside a request. Stored next to the IP, never instead of identity. */
+async function callerUserAgent(): Promise<string | null> {
+  try {
+    return (await headers()).get("user-agent")?.slice(0, 300) || null;
+  } catch {
+    return null;
+  }
+}
+
 /** Write inside an existing transaction. Errors propagate — the caller decides. */
 export async function recordAuditIn(
   client: PoolClient,
   entry: AuditEntry
 ): Promise<void> {
   const ip = await callerIp();
+  const userAgent = await callerUserAgent();
   await client.query(
     `insert into pw_audit_log
-       (actor_id, actor_label, action, subject_type, subject_id, before, after, actor_ip)
-     values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+       (actor_id, actor_label, action, subject_type, subject_id, before, after, actor_ip, user_agent, justification)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
     [
       entry.actor?.id ?? null,
       entry.actor ? `${entry.actor.name} <${entry.actor.email}>` : null,
@@ -81,6 +93,8 @@ export async function recordAuditIn(
       entry.before === undefined ? null : JSON.stringify(entry.before),
       entry.after === undefined ? null : JSON.stringify(entry.after),
       ip,
+      userAgent,
+      entry.justification ?? null,
     ]
   );
 }
@@ -130,9 +144,10 @@ export async function recordAudit(entry: AuditEntry): Promise<void> {
   try {
     const sql = getSql();
     const ip = await callerIp();
+    const userAgent = await callerUserAgent();
     await sql`
       insert into pw_audit_log
-        (actor_id, actor_label, action, subject_type, subject_id, before, after, actor_ip)
+        (actor_id, actor_label, action, subject_type, subject_id, before, after, actor_ip, user_agent, justification)
       values (
         ${entry.actor?.id ?? null},
         ${entry.actor ? `${entry.actor.name} <${entry.actor.email}>` : null},
@@ -141,7 +156,9 @@ export async function recordAudit(entry: AuditEntry): Promise<void> {
         ${entry.subjectId ?? null},
         ${entry.before === undefined ? null : JSON.stringify(entry.before)},
         ${entry.after === undefined ? null : JSON.stringify(entry.after)},
-        ${ip}
+        ${ip},
+        ${userAgent},
+        ${entry.justification ?? null}
       )
     `;
   } catch (error) {

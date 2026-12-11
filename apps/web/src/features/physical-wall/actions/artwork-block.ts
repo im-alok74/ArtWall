@@ -10,7 +10,8 @@ import { expireCatalog } from "@/lib/catalog-cache";
 import { pool } from "@/lib/db/index";
 
 const artworkId = z.string().trim().min(1, "Artwork id is required.").max(64);
-const blockSchema = z.object({ artworkId, reason: z.string().trim().min(5, "Give a reason.").max(500) });
+const justification = z.string().trim().min(5, "Write a justification (at least 5 characters).").max(500);
+const blockSchema = z.object({ artworkId, reason: z.string().trim().min(5, "Give a reason.").max(500), justification });
 
 export interface BlockedArtwork {
   artworkId: string;
@@ -47,6 +48,21 @@ export async function blockArtwork(raw: z.input<typeof blockSchema>): Promise<Re
         [blockId, input.artworkId, input.reason, actor.id]
       );
       if (!inserted.rowCount) throw new PreconditionError("This artwork is already blocked.");
+      // A published physical show must not keep showing a blocked work: pause it, one audited
+      // transition each. Unblocking does not resume it (a product decision, see QUESTIONS.md).
+      const paused = await client.query<{ id: string }>(
+        `update exhibitions e set status = 'paused', updated_at = now()
+         from exhibition_artworks ea
+         where ea.exhibition_id = e.id and ea.artwork_id = $1 and e.kind = 'physical' and e.status = 'published'
+         returning e.id`,
+        [input.artworkId]
+      );
+      for (const { id } of paused.rows) {
+        await client.query(
+          "insert into exhibition_transitions (exhibition_id, from_status, to_status, actor_id, note) values ($1, 'published', 'paused', $2, 'artwork blocked')",
+          [id, actor.id]
+        );
+      }
       // Take it down from any virtual wall it already hangs on.
       await client.query(
         "update virtual_wall_placements set removed_at = now(), removed_by = $2 where artwork_id = $1 and removed_at is null",
@@ -58,6 +74,7 @@ export async function blockArtwork(raw: z.input<typeof blockSchema>): Promise<Re
         subjectType: "artwork",
         subjectId: input.artworkId,
         after: { reason: input.reason },
+        justification: input.justification,
       });
     });
     expireCatalog();
@@ -66,9 +83,10 @@ export async function blockArtwork(raw: z.input<typeof blockSchema>): Promise<Re
   });
 }
 
-export async function unblockArtwork(rawArtworkId: string): Promise<Result> {
+export async function unblockArtwork(rawArtworkId: string, rawJustification: string): Promise<Result> {
   return attempt("unblockArtwork", async () => {
     const id = parseInput(artworkId, rawArtworkId);
+    const why = parseInput(justification, rawJustification);
     const actor = await requireAdminRole("content_admin");
     await inTransaction(async (client) => {
       const lifted = await client.query(
@@ -76,7 +94,7 @@ export async function unblockArtwork(rawArtworkId: string): Promise<Result> {
         [id, actor.id]
       );
       if (!lifted.rowCount) throw new PreconditionError("This artwork is not blocked.");
-      await recordAuditIn(client, { actor, action: "artwork.unblock", subjectType: "artwork", subjectId: id });
+      await recordAuditIn(client, { actor, action: "artwork.unblock", subjectType: "artwork", subjectId: id, justification: why });
     });
     expireCatalog();
     return null;

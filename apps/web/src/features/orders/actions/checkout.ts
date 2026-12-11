@@ -33,6 +33,8 @@ const placeInput = z.object({
   idempotencyKey: z.string({ error: "Missing checkout key." }).trim().min(8).max(80),
   /** Set by "Buy now": only this cart line is checked out. */
   onlyArtworkId: z.string().trim().min(1).max(64).nullish(),
+  /** Pay for an accepted offer (its thread id). The price is read from the offer on the server. */
+  offerId: z.string().trim().min(1).max(64).nullish(),
 });
 
 export interface CheckoutStart {
@@ -48,7 +50,7 @@ export interface CheckoutStart {
 
 export async function placeCheckout(raw: unknown): Promise<Result<CheckoutStart>> {
   return attempt("placeCheckout", async () => {
-    const { address, idempotencyKey, onlyArtworkId } = parseInput(placeInput, raw);
+    const { address, idempotencyKey, onlyArtworkId, offerId } = parseInput(placeInput, raw);
     const buyer = await requireBuyer();
     await enforcePolicy("checkout", buyer.id);
     if (!isRazorpayConfigured()) throw new PreconditionError("Online payment is not switched on yet.");
@@ -56,7 +58,7 @@ export async function placeCheckout(raw: unknown): Promise<Result<CheckoutStart>
 
     // In its own transaction, so lapsed holds stay released even if this checkout fails.
     await inTransaction((client) => expireOverdueCheckouts(client));
-    const order = await inTransaction((client) => createPendingOrder(client, buyer, address, idempotencyKey, onlyArtworkId));
+    const order = await inTransaction((client) => createPendingOrder(client, buyer, address, idempotencyKey, onlyArtworkId, offerId ?? null));
     expireCatalog(); // the works are now reserved
     const base = { orderId: order.orderId, orderNumber: order.orderNumber, amountPaise: order.totalPaise, currency: "INR" as const, keyId };
     if (order.status === "paid") return { ...base, status: "paid" as const, providerOrderId: order.providerOrderId };

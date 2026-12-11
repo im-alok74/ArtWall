@@ -3,11 +3,24 @@
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { eq, and, desc, inArray, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db/index";
-import { artTags, artTagScans, artworks, artistProfiles, provenanceEvents } from "@/lib/db/schema";
+import { expireCatalog } from "@/lib/catalog-cache";
+import {
+  artTags,
+  artTagScans,
+  artworks,
+  artistProfiles,
+  exhibitionArtworks,
+  exhibitions,
+  exhibitionTransitions,
+  provenanceEvents,
+} from "@/lib/db/schema";
+import * as schema from "@/lib/db/schema";
+import { assertExhibitionTransition } from "@/features/exhibitions/lifecycle";
 import { limitRequest } from "@/lib/rate-limit";
 import {
   attempt,
@@ -22,6 +35,9 @@ import { getKmsClient } from "@/lib/blockchain/kms";
 import { normaliseNfcUid, verifySunMessage } from "@/lib/blockchain/ntag424";
 import { signQrToken, verifyQrToken } from "@/lib/blockchain/qr-signing";
 import { alertAdmins } from "@/features/physical-wall/notifications";
+
+/** `db`, a drizzle transaction, or drizzle over a pg client inside `inTransaction`. */
+type Tx = Pick<typeof db, "select" | "update" | "insert">;
 
 async function getUserId() {
   const session = await auth.api.getSession({ headers: await headers() });
@@ -173,11 +189,22 @@ export async function bindTagToArtwork(tagId: string, artworkId: string): Promis
       .where(and(eq(artworks.id, input.artworkId), eq(artworks.userId, userId)));
     if (!artwork) throw new PreconditionError("Artwork not found");
 
-    const secondTag = await inTransaction(async (client) => {
-      await client.query(`update art_tags set artwork_id = $2, bound_at = now(), binding_status = 'bound' where id = $1`, [input.tagId, input.artworkId]);
+    // Re-pointing a tag unbinds the work it held before: read it, move the tag, pause
+    // that work's live shows and queue the chain writes in one transaction.
+    const { paused, secondTag } = await inTransaction(async (client) => {
+      const tx = drizzle(client, { schema });
+      const [before] = await tx.select({ artworkId: artTags.artworkId }).from(artTags).where(eq(artTags.id, input.tagId));
+      await tx
+        .update(artTags)
+        .set({ artworkId: input.artworkId, boundAt: new Date(), bindingStatus: "bound" })
+        .where(eq(artTags.id, input.tagId));
+      const paused =
+        before?.artworkId && before.artworkId !== input.artworkId ? await pauseIfUnbound(tx, before.artworkId, userId) : [];
       // Only a physical chip goes on chain; a QR token can be copied.
-      return tag.tagType === "nfc" ? enqueueNfcBindChainWrites(client, input.artworkId, tag.tagUid) : null;
+      const secondTag = tag.tagType === "nfc" ? await enqueueNfcBindChainWrites(client, input.artworkId, tag.tagUid) : null;
+      return { paused, secondTag };
     });
+    revalidatePaused(paused);
     if (secondTag) await alertSecondNfcTag(input.artworkId, input.tagId, secondTag);
 
     // BC-3.13: the binding event lands in append-only provenance — the same
@@ -202,16 +229,57 @@ export async function unbindTag(tagId: string): Promise<Result> {
   return attempt("unbindTag", async () => {
     const tag = parseInput(id, tagId);
     const userId = await getUserId();
-    const [row] = await db
-      .update(artTags)
-      .set({ artworkId: null, boundAt: null })
-      .where(and(eq(artTags.id, tag), eq(artTags.boundBy, userId)))
-      .returning({ id: artTags.id });
-    if (!row) throw new PreconditionError("Tag not found");
+    const paused = await db.transaction(async (tx) => {
+      // Read the artwork before the unbind clears it.
+      const [before] = await tx
+        .select({ artworkId: artTags.artworkId })
+        .from(artTags)
+        .where(and(eq(artTags.id, tag), eq(artTags.boundBy, userId)));
+      if (!before) throw new PreconditionError("Tag not found");
 
+      await tx.update(artTags).set({ artworkId: null, boundAt: null }).where(eq(artTags.id, tag));
+      return before.artworkId ? pauseIfUnbound(tx, before.artworkId, userId) : [];
+    });
+
+    revalidatePaused(paused);
     revalidatePath("/studio/tags");
     return null;
   });
+}
+
+/**
+ * After a tag stops binding `artworkId`: if no other tag still binds it, pause
+ * every published physical exhibition showing it (one audited transition each).
+ * Returns the paused exhibition ids. Runs inside the caller's transaction.
+ */
+async function pauseIfUnbound(tx: Tx, artworkId: string, actorId: string): Promise<string[]> {
+  const [other] = await tx.select({ id: artTags.id }).from(artTags).where(eq(artTags.artworkId, artworkId)).limit(1);
+  if (other) return [];
+
+  // A live physical exhibition must not keep showing a work with no physical binding.
+  const live = await tx
+    .select({ id: exhibitions.id })
+    .from(exhibitions)
+    .innerJoin(exhibitionArtworks, eq(exhibitionArtworks.exhibitionId, exhibitions.id))
+    .where(
+      and(eq(exhibitionArtworks.artworkId, artworkId), eq(exhibitions.kind, "physical"), eq(exhibitions.status, "published"))
+    );
+  assertExhibitionTransition("published", "paused");
+  for (const { id: exhibitionId } of live) {
+    await tx
+      .update(exhibitions)
+      .set({ status: "paused", updatedAt: new Date() })
+      .where(and(eq(exhibitions.id, exhibitionId), eq(exhibitions.status, "published")));
+    await tx.insert(exhibitionTransitions).values({ exhibitionId, fromStatus: "published", toStatus: "paused", actorId });
+  }
+  return live.map((e) => e.id);
+}
+
+function revalidatePaused(paused: string[]) {
+  if (paused.length === 0) return;
+  expireCatalog();
+  revalidatePath("/studio/exhibitions");
+  for (const exhibitionId of paused) revalidatePath(`/exhibitions/${exhibitionId}`);
 }
 
 /**

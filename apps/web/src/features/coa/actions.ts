@@ -20,6 +20,7 @@ import {
 import { computeMetadataHash, computeLeafHash } from "@/features/coa/hash";
 import { archiveCertificatePdf } from "@/features/coa/pdf-service";
 import { getActiveCommissionPolicy } from "@/features/policy/commission";
+import { getActor, hasRole } from "@/features/physical-wall/authorize";
 import {
   attempt,
   parseInput,
@@ -483,21 +484,26 @@ export async function verifyCertificateByHash(hash: string) {
 
     // Callable as a public server action, so never hand back the owner's user id;
     // just whether the current viewer is that owner (gates the mint panel).
-    const { ownerId, ...rest } = cert;
+    const { ownerId, txHash, ...rest } = cert;
     const session = await auth.api.getSession({ headers: await headers() }).catch(() => null);
-    return { ...rest, viewerIsOwner: session?.user.id === ownerId };
+    const viewerIsOwner = session?.user.id === ownerId;
+    // The transaction hash is for the owner and admins only; everyone else gets
+    // whether the certificate is anchored, not the hash itself.
+    const showTx = viewerIsOwner || (!!session && hasRole(await getActor(), "admin"));
+    return { ...rest, anchored: !!txHash, txHash: showTx ? txHash : null, viewerIsOwner };
   });
 }
 
 /**
  * Public provenance for a verified certificate's artwork, newest first. Keyed
  * on the ARTWORK id (provenance_events.artwork_id), not the certificate id.
- * Public fields only: no actor ids or internal metadata.
+ * Public fields only: no actor ids, internal metadata or transaction hashes
+ * (callers cache this for every viewer; owners see hashes in their studio).
  */
 export async function getProvenanceTimeline(artworkId: string) {
   return readSafely("getProvenanceTimeline", [], async () => {
     const artId = parseInput(id, artworkId);
-    return db
+    const rows = await db
       .select({
         id: provenanceEvents.id,
         eventType: provenanceEvents.eventType,
@@ -508,5 +514,6 @@ export async function getProvenanceTimeline(artworkId: string) {
       .from(provenanceEvents)
       .where(eq(provenanceEvents.artworkId, artId))
       .orderBy(desc(provenanceEvents.occurredAt));
+    return rows.map(({ txHash, ...event }) => ({ ...event, anchored: !!txHash }));
   });
 }

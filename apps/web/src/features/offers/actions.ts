@@ -8,6 +8,7 @@ import { db } from "@/lib/db/index";
 import { artworkOffers, artworks } from "@/lib/db/schema";
 import { getSessionUser } from "@/lib/session";
 import { enforcePolicy } from "@/features/orders/rate-limit";
+import { notBlocked } from "@/features/marketplace/not-blocked";
 import { purchasability } from "@/features/marketplace/purchasable";
 import { notifyUser } from "@/features/physical-wall/notifications";
 import {
@@ -24,8 +25,11 @@ import {
   nextCounterRound,
   NO_DEMAND,
   offerExpiry,
+  offerPayDeadline,
+  offerPayState,
   VALIDITY_DAYS,
   type DemandSignal,
+  type OfferPayState,
   type ValidityDays,
 } from "@/features/offers/rules";
 
@@ -131,7 +135,7 @@ export async function makeOffer(input: {
         isPublic: artworks.isPublic,
       })
       .from(artworks)
-      .where(eq(artworks.id, parsed.artworkId))
+      .where(and(eq(artworks.id, parsed.artworkId), notBlocked))
       .limit(1);
 
     if (!work || !work.isPublic) throw new PreconditionError("That artwork is not available.");
@@ -400,6 +404,9 @@ export interface OfferThreadView {
   }[];
   countersUsed: number;
   countersLeft: number;
+  /** What the buyer can do about an accepted offer (always none for the artist). */
+  payState: OfferPayState;
+  payUntil: Date | null;
   /** Whether it is this viewer's turn, and as which side. */
   viewerSide: "buyer" | "seller" | null;
   viewerCanRespond: boolean;
@@ -432,6 +439,8 @@ export async function listMyOfferThreads(): Promise<OfferThreadView[]> {
         message: artworkOffers.message,
         status: artworkOffers.status,
         expiresAt: artworkOffers.expiresAt,
+        respondedAt: artworkOffers.respondedAt,
+        usedOrderId: artworkOffers.usedOrderId,
         createdAt: artworkOffers.createdAt,
       })
       .from(artworkOffers)
@@ -457,6 +466,8 @@ export async function listMyOfferThreads(): Promise<OfferThreadView[]> {
           messages: [],
           countersUsed: 0,
           countersLeft: MAX_COUNTER_ROUNDS,
+          payState: "none" as OfferPayState,
+          payUntil: null as Date | null,
           viewerSide,
           viewerCanRespond: false,
           head: null,
@@ -474,6 +485,10 @@ export async function listMyOfferThreads(): Promise<OfferThreadView[]> {
       // Round 0 carries the live status and the real expiry.
       if (row.round === 0) {
         thread.head = row;
+        if (thread.viewerSide === "buyer") {
+          thread.payState = offerPayState(row);
+          thread.payUntil = row.respondedAt && thread.payState === "pay" ? offerPayDeadline(row.respondedAt) : null;
+        }
         thread.status = row.status;
         thread.expiresAt = row.expiresAt;
       }
@@ -493,6 +508,8 @@ export async function listMyOfferThreads(): Promise<OfferThreadView[]> {
         messages: thread.messages,
         countersUsed: thread.countersUsed,
         countersLeft: Math.max(0, MAX_COUNTER_ROUNDS - thread.countersUsed),
+        payState: thread.payState,
+        payUntil: thread.payUntil,
         viewerSide: thread.viewerSide,
         // It is the viewer's turn when they did not write the live message.
         viewerCanRespond: open && live !== undefined && live.authorSide !== thread.viewerSide,

@@ -11,6 +11,7 @@ import {
   FolderKanban,
   GalleryHorizontal,
   Grid2X2,
+  Heart,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -58,6 +59,8 @@ const navigation: NavItem[] = [
   },
   { label: "Contacts", href: "/studio/contacts", icon: Users },
   { label: "Offers", href: "/offers", icon: Tag },
+  { label: "Wishlist", href: "/wishlist", icon: Heart },
+  { label: "My collection", href: "/collection", icon: ShoppingBag },
 ];
 
 /** A group is open when the current page is inside it; otherwise collapsed. */

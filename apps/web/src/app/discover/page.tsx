@@ -39,6 +39,8 @@ export default async function DiscoverPage({
     category?: string;
     min?: string;
     max?: string;
+    certified?: string;
+    onwall?: string;
     sort?: string;
     cursor?: string;
   }>;
@@ -54,6 +56,8 @@ export default async function DiscoverPage({
     category,
     minPrice: rupeesToPaise(params.min),
     maxPrice: rupeesToPaise(params.max),
+    certified: params.certified === "1",
+    onExhibition: params.onwall === "1",
     sort,
     cursor: text(params.cursor, 4096),
   });
@@ -141,6 +145,14 @@ export default async function DiscoverPage({
           <option value="price_desc">Price: High → Low</option>
           <option value="title">A → Z</option>
         </select>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" name="certified" value="1" defaultChecked={params.certified === "1"} />
+          Certified only
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" name="onwall" value="1" defaultChecked={params.onwall === "1"} />
+          On exhibition
+        </label>
         <button
           type="submit"
           className="bg-ink text-paper min-h-11 w-full rounded-md px-6 py-2 text-base sm:w-auto sm:text-sm"

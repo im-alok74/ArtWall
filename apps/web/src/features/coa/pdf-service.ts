@@ -75,7 +75,8 @@ export async function renderPublicCertificatePdf(key: string) {
     issuedAt: cert.issuedAt ? new Date(cert.issuedAt) : null, // the catalog cache serialises dates
     verifyUrl: `${process.env.NEXT_PUBLIC_APP_URL ?? siteConfig.url}/verify/${cert.id}`,
     image: await fetchArtworkImage(cert.artworkImage),
-    onChain: { chainId: cert.chainId, contract: cert.contractAddr, tokenId: cert.tokenId, txHash: cert.txHash },
+    // No transaction hash in the public copy.
+    onChain: { chainId: cert.chainId, contract: cert.contractAddr, tokenId: cert.tokenId },
   });
 }
 

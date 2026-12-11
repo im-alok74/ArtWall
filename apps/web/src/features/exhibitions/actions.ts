@@ -27,7 +27,7 @@ import {
 } from "@/features/physical-wall/actions/shared";
 import { canExhibit, type Decision } from "@/features/policy/engine";
 import { logPolicyDecision } from "@/features/policy/log";
-import { isArtworkBlocked, loadTrustDimensions } from "@/features/policy/trust";
+import { isArtworkBlocked, isArtworkOptedOut, loadTrustDimensions } from "@/features/policy/trust";
 import { assertArtworkTransition, type ExhibitionStatus } from "@/features/artworks/state-machine";
 import {
   canTransitionExhibition,
@@ -141,6 +141,7 @@ export async function addArtworkToExhibition(exhibitionId: string, artworkId: st
       .where(and(eq(artworks.id, input.artworkId), eq(artworks.userId, userId)));
     if (!art) throw new PreconditionError("Artwork not found");
     if (await isArtworkBlocked(input.artworkId)) throw new PreconditionError("This artwork is blocked and cannot be exhibited.");
+    if (await isArtworkOptedOut(input.artworkId)) throw new PreconditionError("This artwork is set to not be exhibited. Turn exhibitions back on for it first.");
 
     // Read before the transaction, so it never waits on a second pool
     // connection while holding the first.
@@ -246,6 +247,9 @@ export async function publishExhibition(
       // A staff block (0092) applies to virtual shows too.
       for (const { artworkId } of memberRows) {
         const artworkBlocked = await isArtworkBlocked(artworkId);
+        if (await isArtworkOptedOut(artworkId)) {
+          throw new PreconditionError(`Artwork ${artworkId} is set to not be exhibited. Turn exhibitions back on for it first.`);
+        }
         if (exh.kind === "virtual") {
           if (artworkBlocked) throw new PreconditionError(`Artwork ${artworkId} is not eligible to exhibit: ARTWORK_BLOCKED.`);
           continue;
@@ -445,5 +449,16 @@ async function loadPublicExhibition(id: string) {
     .from(artistProfiles)
     .where(eq(artistProfiles.userId, exh.userId));
 
-  return { ...exh, artworks: works, artistName: artist?.name ?? "Unknown" };
+  // Named fields, not the row: the owner's user id, slot id and internal status stay server-side.
+  return {
+    id: exh.id,
+    title: exh.title,
+    description: exh.description,
+    venue: exh.venue,
+    startDate: exh.startDate,
+    endDate: exh.endDate,
+    kind: exh.kind,
+    artworks: works,
+    artistName: artist?.name ?? "Unknown",
+  };
 }
