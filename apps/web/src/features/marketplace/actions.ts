@@ -6,6 +6,7 @@ import { z } from "zod";
 import { db } from "@/lib/db/index";
 import { artworks, artistProfiles, artTags, coaCertificates, editions } from "@/lib/db/schema";
 import { notBlocked } from "@/features/marketplace/not-blocked";
+import { COA_ISSUED_STATUSES } from "@/features/policy/trust";
 import { parseInput, readSafely } from "@/features/physical-wall/actions/shared";
 
 export type MarketplaceSort = "recent" | "price_asc" | "price_desc" | "title";
@@ -17,7 +18,7 @@ export interface MarketplaceFilters {
   /** Inclusive bounds, in paise (artworks.price_paise). */
   minPrice?: number;
   maxPrice?: number;
-  /** Only works with an issued certificate (the artwork page's rule). */
+  /** Only works with a certificate that counts as issued (COA_ISSUED_STATUSES). */
   certified?: boolean;
   /** Only works in a published physical exhibition. */
   onExhibition?: boolean;
@@ -162,7 +163,7 @@ async function discover(filters: MarketplaceFilters): Promise<MarketplacePage> {
 
   if (filters.category) conditions.push(eq(artworks.category, filters.category));
   if (filters.certified) {
-    conditions.push(sql`exists (select 1 from coa_certificates c where c.artwork_id = "artworks"."id" and c.status = 'issued')`);
+    conditions.push(sql`exists (select 1 from coa_certificates c where c.artwork_id = "artworks"."id" and c.status in ${[...COA_ISSUED_STATUSES]})`);
   }
   if (filters.onExhibition) {
     // 'published' is the public exhibition page's rule; draft and paused do not count.

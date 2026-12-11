@@ -30,7 +30,7 @@ import { SocialBar } from "@/features/social/social-bar";
 import { findOwnHold } from "@/features/orders/cart";
 import { AddToCartButtons } from "@/features/orders/components/cart-buttons";
 import { formatINR } from "@/features/physical-wall/money";
-import { loadTrustDimensionLevels } from "@/features/policy/trust";
+import { isCertifiedStatus, loadTrustDimensionLevels } from "@/features/policy/trust";
 import { TrustPanel } from "@/features/policy/trust-panel";
 import { auth } from "@/lib/auth";
 import { cachedCatalog } from "@/lib/catalog-cache";
@@ -165,7 +165,7 @@ export default async function ArtworkDetailPage({
   const images = [artwork.imageUrl].filter((url): url is string => Boolean(url));
   const linkedTag = artwork.tags[0] ?? null;
   const artistVerified = trustLevels.artistVerificationStatus === "approved";
-  const issuedCert = artwork.certificates.find((cert) => cert.status === "issued") ?? null;
+  const issuedCert = artwork.certificates.find((cert) => isCertifiedStatus(cert.status)) ?? null;
   // Privacy (§8.7): the reference shows "Private" for issued by / owned by.
   // Owner identity is never printed on a public page, so this is fixed text
   // rather than a field some later change could accidentally fill in.
@@ -368,7 +368,7 @@ export default async function ArtworkDetailPage({
                     <span
                       aria-hidden
                       className={`h-2 w-2 rounded-full ${
-                        cert.status === "issued" ? "bg-green-500" : "bg-neutral-400"
+                        isCertifiedStatus(cert.status) ? "bg-green-500" : "bg-neutral-400"
                       }`}
                     />
                     <Link

@@ -13,7 +13,9 @@ import { computeBindingLevel, computeProvenanceLevel } from "@/features/policy/l
 // "issued" here. Confirmed against 0052's coa_level trigger, which
 // deliberately carries the level forward into "revoked"/"failed" rather than
 // resetting it (docs/architecture/policy-engine.md's "coa_level drift fix").
-const COA_ISSUED_STATUSES = ["issued", "metadata_pinned", "minting", "minted", "failed"] as const;
+// The one definition of "certified": the discover filter and the artwork page use it too.
+export const COA_ISSUED_STATUSES = ["issued", "metadata_pinned", "minting", "minted", "failed"] as const;
+export const isCertifiedStatus = (status: string) => (COA_ISSUED_STATUSES as readonly string[]).includes(status);
 
 /** A live staff block (0092). Not a trust dimension: it overrides all of them. */
 export async function isArtworkBlocked(artworkId: string): Promise<boolean> {
