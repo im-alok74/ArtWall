@@ -1000,6 +1000,20 @@ export const chainIndexCursor = pgTable("chain_index_cursor", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+// 0103: role, pause, upgrade, cap and wiring changes read from every contract.
+// Unique on (tx_hash, log_index) in the migration.
+export const chainSecurityEvents = pgTable("chain_security_events", {
+  id: text("id").primaryKey(),
+  contract: text("contract").notNull(),
+  address: text("address").notNull(),
+  eventName: text("event_name").notNull(),
+  args: jsonb("args").notNull().default({}),
+  txHash: text("tx_hash").notNull(),
+  logIndex: integer("log_index").notNull(),
+  blockNumber: bigint("block_number", { mode: "number" }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** Transactional outbox for on-chain writes (migration 0090). */
 export const chainOutbox = pgTable("chain_outbox", {
   id: text("id").primaryKey(),

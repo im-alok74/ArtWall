@@ -224,11 +224,21 @@ problem: read `last_error`.
 
 ### Event indexer
 
-`/api/cron/chain-indexer` (every 5 minutes) reads confirmed logs from the registry and
-distributor and writes `provenance_events` rows (`registered`, `settled`,
-`transferred`, `metadata_updated`, `status_changed`). It reads only blocks 3 deep, keeps
+`/api/cron/chain-indexer` (every 5 minutes) reads confirmed logs and writes
+`provenance_events` rows: from the registry `registered`, `transferred`,
+`metadata_updated`, `status_changed`, `royalty_updated` and `bound` (NFC); from the
+distributor `settled`; from the ExhibitionManager (when `EXHIBITION_MANAGER_ADDRESS` is set)
+`exhibited` for scheduled, started, ended and cancelled. It reads only blocks 3 deep, keeps
 its place in `chain_index_cursor`, and re-reading a block inserts nothing (unique on
-`tx_hash, log_index`). After step 4:
+`tx_hash, log_index`). Apply migration `0103_chain_security_events.sql` first.
+
+It also reads the control events of every configured contract (registry, distributor,
+wall registry, exhibition manager, merkle verifier and, with
+`NEXT_PUBLIC_NFT_CONTRACT_ADDRESS`, the COA): role granted, revoked or re-parented, paused,
+unpaused, upgrade scheduled, cancelled or done, daily write cap, contract wiring, max sale
+value and COA mint cap. They go to `chain_security_events` and raise one admin alert per run
+that lists them. The first run after a deploy alerts about the deploy's own role grants:
+check them against step 1 once. After step 4:
 
 1. `curl -H "Authorization: Bearer $CRON_SECRET" https://<staging>/api/cron/chain-indexer`
    - expect `{"inserted": 2, ...}` for one sale; `skipped: "chain not configured"` means
@@ -278,6 +288,20 @@ nothing, reports `reorgAt` on every run and alerts the admins. To resume:
    and check each `tx_hash` on the explorer.
 4. A write the outbox marked confirmed in a dropped block may not be on chain any more. Check those
    transactions too before assuming a sale is recorded.
+
+## Contract control changed
+
+The indexer alerted that a role, pause, upgrade, cap or wiring changed on a contract.
+
+1. Read the lines in the alert, or
+   `select contract, event_name, args, tx_hash, block_number from chain_security_events order by block_number desc limit 50;`
+2. Match each one to a Safe transaction the team made (the Safe's history lists them). A
+   `RoleGranted` or `UpgradeScheduled` nobody made means a key with admin rights is in the
+   wrong hands.
+3. If one is not the team's: the pauser `pause()`s every proxy, the Safe revokes the role
+   (or `cancelUpgrade`s; the 2-day timelock gives you that window), rotate the key that sent
+   it, then `unpause()`.
+4. A cancelled upgrade or a change the team did make needs nothing more.
 
 ## Known gaps (do not treat as mainnet-ready)
 
