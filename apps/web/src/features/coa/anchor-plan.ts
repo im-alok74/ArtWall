@@ -25,7 +25,7 @@ export type AnchorTarget = "verifier" | "coa";
  * otherwise the legacy ArtwallCOA.commitRoot anchor, which keeps a timestamp
  * on chain but cannot back an on-chain registration.
  */
-export function anchorTargetFor(env: { MERKLE_VERIFIER_ADDRESS?: string }): AnchorTarget {
+export function anchorTargetFor(env: Readonly<Record<string, string | undefined>>): AnchorTarget {
   return env.MERKLE_VERIFIER_ADDRESS && /^0x[0-9a-fA-F]{40}$/.test(env.MERKLE_VERIFIER_ADDRESS) ? "verifier" : "coa";
 }
 

@@ -11,10 +11,10 @@ import { buildMerkleTree, verifyMerkleProof } from "@/features/coa/merkle";
  */
 const vector = {
   tokenId: 42n,
-  owner: "0x00000000000000000000000000000000000000Aa",
+  owner: "0x00000000000000000000000000000000000000aa",
   metadataHash: `0x${"ab".repeat(32)}`,
   nfcTagUidHash: ZERO_BYTES32,
-  royaltyReceiver: "0x00000000000000000000000000000000000000Aa",
+  royaltyReceiver: "0x00000000000000000000000000000000000000aa",
   royaltyBps: 400,
 };
 

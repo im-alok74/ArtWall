@@ -21,10 +21,10 @@ contract LazyMintTest is Test {
 
     // Shared vector: the same inputs and expected leaf are asserted in vitest.
     uint256 constant V_TOKEN = 42;
-    address constant V_OWNER = 0x00000000000000000000000000000000000000Aa;
+    address constant V_OWNER = 0x00000000000000000000000000000000000000AA;
     bytes32 constant V_META = 0xabababababababababababababababababababababababababababababababab;
     bytes32 constant V_TAG = bytes32(0);
-    address constant V_ROYALTY_TO = 0x00000000000000000000000000000000000000Aa;
+    address constant V_ROYALTY_TO = 0x00000000000000000000000000000000000000AA;
     uint96 constant V_ROYALTY_BPS = 400;
 
     function setUp() public {
