@@ -29,7 +29,8 @@ export async function enqueueNfcBindChainWrites(client: PoolClient, artworkId: s
   // §14: an artwork the artist committed to registers with the committed values (and proof),
   // as the sale and go-live paths do; otherwise with pseudonym defaults.
   const committed = await committedRegisterWrite(query, artworkId);
-  await enqueueChainWrite(query, committed ?? buildRegisterWrite(artworkId, rows[0].userId, rows[0].title, defaultRoyaltyBps()));
+  const royalty = await royaltyForRegistration(query, artworkId, defaultRoyaltyBps());
+  await enqueueChainWrite(query, committed ?? buildRegisterWrite(artworkId, rows[0].userId, rows[0].title, royalty.royaltyBps, royalty.receiverAddress));
   await enqueueChainWrite(query, bind);
   return other.length ? bind.idempotencyKey : null;
 }
