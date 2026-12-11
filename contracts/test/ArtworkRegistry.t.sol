@@ -126,4 +126,28 @@ contract ArtworkRegistryTest is Test {
         vm.expectRevert(abi.encodeWithSelector(ArtworkRegistry.UnknownArtwork.selector, uint256(99)));
         reg.getArtwork(99);
     }
+
+    /// A nonzero royalty with no receiver would make royaltyInfo report "no
+    /// royalty" while the record says one is owed.
+    function test_registerRejectsRoyaltyWithoutReceiver() public {
+        vm.prank(operator);
+        vm.expectRevert(abi.encodeWithSelector(ArtworkRegistry.RoyaltyWithoutReceiver.selector, uint96(500)));
+        reg.registerArtwork(9, artist, keccak256("m"), bytes32(0), address(0), 500);
+    }
+
+    function test_setRoyaltyRejectsRoyaltyWithoutReceiver() public {
+        vm.prank(operator);
+        reg.registerArtwork(9, artist, keccak256("m"), bytes32(0), artist, 500);
+        vm.prank(admin);
+        vm.expectRevert(abi.encodeWithSelector(ArtworkRegistry.RoyaltyWithoutReceiver.selector, uint96(300)));
+        reg.setRoyalty(9, address(0), 300);
+    }
+
+    function test_zeroRoyaltyWithZeroReceiverIsAllowed() public {
+        vm.prank(operator);
+        reg.registerArtwork(9, artist, keccak256("m"), bytes32(0), address(0), 0);
+        (address r, uint256 amt) = reg.royaltyInfo(9, 1 ether);
+        assertEq(r, address(0));
+        assertEq(amt, 0);
+    }
 }

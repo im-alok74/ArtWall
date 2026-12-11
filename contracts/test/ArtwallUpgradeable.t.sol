@@ -154,4 +154,13 @@ contract ArtwallUpgradeableTest is Test {
         reg.upgradeToAndCall(v2, "");
         vm.stopPrank();
     }
+
+    /// A typo'd implementation address is caught when it is scheduled, not
+    /// two days later when the multisig tries to execute it.
+    function test_scheduleRejectsAddressWithoutCode() public {
+        address eoa = address(0xDEAD01);
+        vm.prank(admin);
+        vm.expectRevert(abi.encodeWithSelector(ArtwallUpgradeable.NotAContract.selector, eoa));
+        reg.scheduleUpgrade(eoa);
+    }
 }

@@ -19,12 +19,16 @@ contract Phase1HardeningTest is Test {
     address operator = address(0x0A7E);
     address stranger = address(0x5717A26E);
     address artist = address(0xBEEF);
+    address recorder = address(0x8EC0);
     bytes32 constant META = keccak256("m");
 
     function setUp() public {
         art = ArtworkRegistry(address(new ERC1967Proxy(address(new ArtworkRegistry()), abi.encodeCall(ArtworkRegistry.initialize, (admin, operator)))));
         wall = WallRegistry(address(new ERC1967Proxy(address(new WallRegistry()), abi.encodeCall(WallRegistry.initialize, (admin, operator)))));
         rev = RevenueDistributor(address(new ERC1967Proxy(address(new RevenueDistributor()), abi.encodeCall(RevenueDistributor.initialize, (admin, operator, 0)))));
+        bytes32 recorderRole = wall.RECORDER_ROLE();
+        vm.prank(admin);
+        wall.grantRole(recorderRole, recorder);
         vm.prank(operator);
         art.registerArtwork(1, artist, META, bytes32(0), artist, 100);
         vm.prank(operator);
@@ -44,7 +48,7 @@ contract Phase1HardeningTest is Test {
             art.linkCoa(1, address(0xC0A), 1);
             vm.expectRevert(ArtwallUpgradeable.NotOperator.selector);
             wall.updateSlot(7, 1, 1);
-            vm.expectRevert(ArtwallUpgradeable.NotOperator.selector);
+            vm.expectRevert(WallRegistry.NotRecorder.selector);
             wall.recordSale(7, 1);
             vm.expectRevert(ArtwallUpgradeable.NotOperator.selector);
             rev.recordSettlement(keccak256("x"), 1, 1, RevenueDistributor.SaleType.Primary, 0, RevenueDistributor.SplitBps(10000, 0, 0, 0, 0));
@@ -123,7 +127,7 @@ contract Phase1HardeningTest is Test {
 
     /// Slot stats never decrease and sale counts equal the calls made.
     function testFuzz_slotStats_monotonic(uint64 a, uint64 b) public {
-        vm.startPrank(operator);
+        vm.startPrank(recorder);
         wall.recordSale(7, a);
         uint256 afterFirst = wall.slotStats(7).revenueMinor;
         wall.recordSale(7, b);
@@ -131,5 +135,16 @@ contract Phase1HardeningTest is Test {
         assertGe(wall.slotStats(7).revenueMinor, afterFirst);
         assertEq(wall.slotStats(7).salesCount, 2);
         assertEq(wall.slotStats(7).revenueMinor, uint256(a) + uint256(b));
+    }
+
+    /// The operator's hot key cannot bump a wall's counters directly; only the
+    /// contracts holding RECORDER_ROLE can.
+    function test_operatorCannotInflateWallCounters() public {
+        vm.startPrank(operator);
+        vm.expectRevert(WallRegistry.NotRecorder.selector);
+        wall.recordSale(7, 1);
+        vm.expectRevert(WallRegistry.NotRecorder.selector);
+        wall.recordExhibition(7);
+        vm.stopPrank();
     }
 }

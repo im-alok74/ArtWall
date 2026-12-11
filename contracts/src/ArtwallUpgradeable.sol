@@ -65,6 +65,7 @@ abstract contract ArtwallUpgradeable is Initializable, UUPSUpgradeable, AccessCo
     error NotOperator();
     error UpgradeNotScheduled(address implementation);
     error UpgradeTooEarly(address implementation, uint256 readyAt);
+    error NotAContract(address implementation);
 
     modifier onlyAdmin() {
         if (!hasRole(DEFAULT_ADMIN_ROLE, msg.sender)) revert NotAdmin();
@@ -116,6 +117,10 @@ abstract contract ArtwallUpgradeable is Initializable, UUPSUpgradeable, AccessCo
     ///         executable UPGRADE_DELAY later.
     function scheduleUpgrade(address implementation) external onlyAdmin {
         require(implementation != address(0), "implementation is zero address");
+        // An address with no code can never be a valid UUPS implementation.
+        // Rejecting it here catches a typo'd address when the multisig
+        // schedules it, not two days later when it tries to execute it.
+        if (implementation.code.length == 0) revert NotAContract(implementation);
         uint256 readyAt = block.timestamp + UPGRADE_DELAY;
         upgradeReadyAt[implementation] = readyAt;
         emit UpgradeScheduled(implementation, readyAt);

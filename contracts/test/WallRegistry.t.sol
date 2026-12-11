@@ -84,11 +84,17 @@ contract WallRegistryTest is Test {
 
     function test_counterIncrementsAndDeactivationIsNotDeletion() public {
         _register(1);
-        vm.startPrank(operator);
+        address recorder = address(0x8EC0); // stands in for the ExhibitionManager proxy
+        bytes32 recorderRole = reg.RECORDER_ROLE();
+        vm.prank(admin);
+        reg.grantRole(recorderRole, recorder);
+
+        vm.startPrank(recorder);
         reg.recordExhibition(1);
         reg.recordExhibition(1);
-        reg.setSlotActive(1, false);
         vm.stopPrank();
+        vm.prank(operator);
+        reg.setSlotActive(1, false);
 
         assertEq(reg.getSlot(1).exhibitionCount, 2, "counter lost");
         assertFalse(reg.isActive(1));
@@ -108,5 +114,14 @@ contract WallRegistryTest is Test {
         vm.prank(operator);
         vm.expectRevert();
         reg.registerSlot(1, VENUE, venueHost, 100, 100, 0);
+    }
+
+    /// The operator's hot key cannot bump a wall's exhibition counter on its
+    /// own; only a RECORDER_ROLE holder (the ExhibitionManager proxy) can.
+    function test_operatorCannotInflateExhibitionCounter() public {
+        _register(1);
+        vm.prank(operator);
+        vm.expectRevert(WallRegistry.NotRecorder.selector);
+        reg.recordExhibition(1);
     }
 }

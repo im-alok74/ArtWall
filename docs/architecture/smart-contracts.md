@@ -119,17 +119,26 @@ All five contracts inherit `ArtwallUpgradeable`, so the controls exist once:
 - **Role separation** — `DEFAULT_ADMIN_ROLE` (grants roles, schedules
   upgrades), `PAUSER_ROLE` (incident response only), `OPERATOR_ROLE` (the
   application gateway that writes records). `ExhibitionManager` adds
-  `ATTESTOR_ROLE`, `MerkleVerifier` adds `ANCHOR_ROLE`. A compromised operator
-  key cannot pause, upgrade or grant roles; a pauser cannot write records.
+  `ATTESTOR_ROLE`, `MerkleVerifier` adds `ANCHOR_ROLE`, and `WallRegistry`
+  adds `RECORDER_ROLE`, held only by the `ExhibitionManager` and
+  `RevenueDistributor` proxies so that the exhibition and sales counters can
+  only move as a side effect of scheduling or settling, never by a direct
+  gateway write. A compromised operator key cannot pause, upgrade, grant
+  roles or inflate a wall's track record; a pauser cannot write records.
 - **Pause** — every state-writing entrypoint is `whenNotPaused`. Reads,
   including `MerkleVerifier.verifyProof`, stay available during an incident
   pause.
 - **Upgrade timelock** — `scheduleUpgrade(impl)` then a `UPGRADE_DELAY` (2
   days) wait before `_authorizeUpgrade` accepts it. The delay is a `constant`,
   not admin-tunable: an admin able to shorten its own timelock is not a
-  timelock. Schedules are single-use.
+  timelock. Schedules are single-use, and an address with no code is
+  rejected when it is scheduled.
 - **Rate / amount caps** — `RevenueDistributor.maxSaleValue` bounds a single
-  distribution; `MerkleVerifier` allows one root per day index;
+  distribution; `MerkleVerifier` allows one root per day index and no root
+  for a day that has not started (so a leaked anchor key cannot squat future
+  days); `ExhibitionManager.MAX_ATTESTATION_TTL` (365 days) bounds a single
+  eligibility attestation, and `activate()` refuses a window that has already
+  closed; `ArtworkRegistry` refuses a nonzero royalty with no receiver;
   `ArtworkRegistry.MAX_ROYALTY_BPS` (10%) and
   `WallRegistry.MAX_REVENUE_SHARE_BPS` (50%) bound misconfiguration. These are
   on-chain *backstops* — the real, tunable business numbers live off-chain in

@@ -155,4 +155,22 @@ contract MerkleVerifierTest is Test {
         mv.pause();
         assertTrue(mv.verifyProof(root, _proofForA(), leafA));
     }
+
+    /// A leaked anchor key cannot squat on days that have not started, which
+    /// would otherwise block real anchoring for those days forever.
+    function test_rejectsFutureDay() public {
+        uint64 today = mv.currentDayIndex();
+        vm.prank(anchor);
+        vm.expectRevert(abi.encodeWithSelector(MerkleVerifier.FutureDay.selector, today + 1, today));
+        mv.postRoot(_root(), today + 1, 4);
+    }
+
+    /// A missed cron run can still backfill an earlier day.
+    function test_backfillOfPastDayAllowed() public {
+        vm.warp(block.timestamp + 10 days);
+        uint64 yesterday = mv.currentDayIndex() - 1;
+        vm.prank(anchor);
+        mv.postRoot(_root(), yesterday, 4);
+        assertEq(mv.rootOfDay(yesterday), _root());
+    }
 }

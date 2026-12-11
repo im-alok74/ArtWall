@@ -33,6 +33,13 @@ contract WallRegistry is ArtwallUpgradeable {
     ///      commission_policies; this just bounds a misconfiguration.
     uint16 public constant MAX_REVENUE_SHARE_BPS = 5000; // 50%
 
+    /// @notice Held only by the ExhibitionManager and RevenueDistributor
+    ///         proxies. The exhibition counter and the sales counters are side
+    ///         effects of scheduling an exhibition and recording a settlement,
+    ///         never standalone gateway writes, so the operator's hot key must
+    ///         not be able to inflate a wall's track record on its own.
+    bytes32 public constant RECORDER_ROLE = keccak256("RECORDER_ROLE");
+
     /// @dev Phase 1: per-slot sales counters. Monotonic: only ever increase.
     struct SlotStats {
         uint32 salesCount;
@@ -55,6 +62,12 @@ contract WallRegistry is ArtwallUpgradeable {
     error UnknownSlot(uint256 slotId);
     error ShareAboveCap(uint16 bps);
     error ZeroAddress();
+    error NotRecorder();
+
+    modifier onlyRecorder() {
+        if (!hasRole(RECORDER_ROLE, msg.sender)) revert NotRecorder();
+        _;
+    }
 
     function initialize(address admin, address operator) external initializer {
         __ArtwallUpgradeable_init(admin, operator);
@@ -113,9 +126,9 @@ contract WallRegistry is ArtwallUpgradeable {
         emit SlotActiveUpdated(slotId, active);
     }
 
-    /// @notice Bump the slot's lifetime exhibition counter. Called by
-    ///         ExhibitionManager, which holds OPERATOR_ROLE here.
-    function recordExhibition(uint256 slotId) external whenNotPaused onlyOperator rateLimited returns (uint32) {
+    /// @notice Bump the slot's lifetime exhibition counter. Called only by
+    ///         ExhibitionManager, which holds RECORDER_ROLE here.
+    function recordExhibition(uint256 slotId) external whenNotPaused onlyRecorder rateLimited returns (uint32) {
         Slot storage s = _requireSlot(slotId);
         s.exhibitionCount += 1;
         emit ExhibitionCounted(slotId, s.exhibitionCount);
@@ -131,10 +144,10 @@ contract WallRegistry is ArtwallUpgradeable {
         emit SlotDimensionsUpdated(slotId, widthMm, heightMm);
     }
 
-    /// @notice Count a sale of a work exhibited on this slot. Called by
-    ///         RevenueDistributor (OPERATOR_ROLE here); counters never
+    /// @notice Count a sale of a work exhibited on this slot. Called only by
+    ///         RevenueDistributor (RECORDER_ROLE here); counters never
     ///         decrease.
-    function recordSale(uint256 slotId, uint256 amountMinor) external whenNotPaused onlyOperator rateLimited {
+    function recordSale(uint256 slotId, uint256 amountMinor) external whenNotPaused onlyRecorder rateLimited {
         _requireSlot(slotId);
         SlotStats storage st = _stats[slotId];
         st.salesCount += 1;
