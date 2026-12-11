@@ -5,6 +5,7 @@ import { and, eq, isNotNull } from "drizzle-orm";
 import { db } from "@/lib/db/index";
 import { artTags, coaCertificates, mintCommitments, artTagScans } from "@/lib/db/schema";
 import type { ProvenanceLevel, BindingLevel } from "@/features/policy/engine";
+import { isCertifiedStatus } from "@/features/policy/trust";
 
 /**
  * BC-3.08: compute the real blockchain provenance level (P0-P4) for one
@@ -22,8 +23,9 @@ import type { ProvenanceLevel, BindingLevel } from "@/features/policy/engine";
  *   P2 commitment_pending  a mint_commitments row exists but isn't 'minted'
  *                          yet (status 'pending' or 'failed' — a commitment
  *                          was created but is not confirmed on any chain)
- *   P1 coa_issued          coa_certificates.status is 'issued' (an off-chain
- *                          certificate exists, nothing on-chain yet)
+ *   P1 coa_issued          a certificate counts as issued (trust.ts's
+ *                          isCertifiedStatus: issued, metadata_pinned, minting,
+ *                          failed; never draft or revoked), nothing on-chain yet
  *   P0 none                nothing above is true
  */
 export async function computeProvenanceLevel(artworkId: string): Promise<ProvenanceLevel> {
@@ -38,7 +40,7 @@ export async function computeProvenanceLevel(artworkId: string): Promise<Provena
   if (coaRows.some((r) => r.status === "minted")) return "P4";
   if (commitmentRows.some((r) => r.status === "minted")) return "P3";
   if (commitmentRows.length > 0) return "P2";
-  if (coaRows.some((r) => r.status === "issued")) return "P1";
+  if (coaRows.some((r) => isCertifiedStatus(r.status))) return "P1";
   return "P0";
 }
 
