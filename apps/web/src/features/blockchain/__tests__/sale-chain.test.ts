@@ -98,6 +98,7 @@ describe("enqueueSaleChainWrites", () => {
 
   it("when enabled, inserts register + settlement per item with idempotent upserts", async () => {
     vi.stubEnv("CHAIN_OUTBOX_ENABLED", "true");
+    vi.stubEnv("CHAIN_NFC_HASH_KEY", "k".repeat(32)); // the outbox is off without it (startup-check.ts)
     const query = vi.fn(async (text: string, params: unknown[] = []) => {
       void params;
       return text.includes("from order_items") ? { rows: [row] } : { rows: [{ id: "cob_x" }] };
@@ -112,6 +113,7 @@ describe("enqueueSaleChainWrites", () => {
 
   it("queues a transfer to the buyer's linked wallet, and nothing when the buyer has none", async () => {
     vi.stubEnv("CHAIN_OUTBOX_ENABLED", "true");
+    vi.stubEnv("CHAIN_NFC_HASH_KEY", "k".repeat(32)); // the outbox is off without it (startup-check.ts)
     const wallet = "0x00000000000000000000000000000000000000d4";
     const mk = (w: string | null) =>
       vi.fn(async (text: string, params: unknown[] = []) => {
@@ -129,6 +131,7 @@ describe("enqueueSaleChainWrites", () => {
 
   it("registers a committed artwork with the committed values, not the pseudonym defaults (§14)", async () => {
     vi.stubEnv("CHAIN_OUTBOX_ENABLED", "true");
+    vi.stubEnv("CHAIN_NFC_HASH_KEY", "k".repeat(32)); // the outbox is off without it (startup-check.ts)
     const wallet = "0x00000000000000000000000000000000000000e5";
     const meta = `0x${"cd".repeat(32)}`;
     const commitment = { id: "mint_1", token_id: tokenIdFor(row.artwork_id), wallet_address: wallet, metadata_hash: meta, erc2981_royalty_bps: 750 };

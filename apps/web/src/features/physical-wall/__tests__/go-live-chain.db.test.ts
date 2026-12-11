@@ -19,6 +19,7 @@ const tokens: string[] = [];
 
 beforeEach(() => {
   vi.stubEnv("CHAIN_OUTBOX_ENABLED", "true");
+  vi.stubEnv("CHAIN_NFC_HASH_KEY", "k".repeat(32)); // the outbox is off without it (startup-check.ts)
 });
 
 afterAll(async () => {
