@@ -5,7 +5,7 @@ vi.mock("@/features/physical-wall/actions/shared", () => ({ newId: (p: string) =
 vi.mock("@/lib/db", () => ({ getSql: () => ({}) }));
 
 import { prepareCall } from "@/features/blockchain/outbox-calls";
-import { buildSaleChainWrites, buildTransferWrite, pseudonymAddress, saleIdFor, splitBps, tokenIdFor, type SaleItem } from "@/features/blockchain/sale-chain";
+import { buildNfcBindWrite, buildRegisterWrite, buildSaleChainWrites, buildTransferWrite, pseudonymAddress, saleIdFor, splitBps, tokenIdFor, type SaleItem } from "@/features/blockchain/sale-chain";
 import { enqueueSaleChainWrites } from "@/features/blockchain/sale-chain-enqueue";
 
 const ITEM: SaleItem = {
@@ -22,6 +22,20 @@ describe("ids", () => {
     expect(saleIdFor("oi_1")).toMatch(/^0x[0-9a-f]{64}$/);
     expect(pseudonymAddress("user-1")).toMatch(/^0x[0-9a-f]{40}$/);
     expect(pseudonymAddress("user-1")).not.toBe(pseudonymAddress("user-2"));
+  });
+});
+
+describe("NFC bind", () => {
+  it("hashes the chip UID case-insensitively, keyed once per artwork, and maps to bindNfcTag", () => {
+    const w = buildNfcBindWrite("art_1", "04A1B2C3D4E5F6");
+    expect(w.payload).toEqual(buildNfcBindWrite("art_1", "04a1b2c3d4e5f6").payload);
+    expect(w.idempotencyKey).toBe(`nfc:${tokenIdFor("art_1")}`);
+    expect(JSON.stringify(w.payload).toLowerCase()).not.toContain("04a1b2c3d4e5f6");
+    expect(prepareCall(w.kind, w.payload, A)).toMatchObject({ address: A.artworkRegistry, functionName: "bindNfcTag" });
+  });
+  it("registers under the same key a sale uses, so only one registration is ever queued", () => {
+    const sale = buildSaleChainWrites(ITEM, 400)[0];
+    expect(buildRegisterWrite(ITEM.artworkId, ITEM.sellerId, ITEM.title, 400)).toEqual(sale);
   });
 });
 

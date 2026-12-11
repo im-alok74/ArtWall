@@ -3,10 +3,21 @@ import "server-only";
 import type { PoolClient } from "pg";
 
 import { enqueueChainWrite } from "@/features/blockchain/outbox-store";
-import { buildSaleChainWrites, buildTransferWrite, type SaleItem } from "@/features/blockchain/sale-chain";
+import { buildNfcBindWrite, buildRegisterWrite, buildSaleChainWrites, buildTransferWrite, type SaleItem } from "@/features/blockchain/sale-chain";
 
 /** Off by default: nothing is queued (and chain_outbox, migration 0090, is not touched) until this is "true". */
 export const chainOutboxEnabled = () => process.env.CHAIN_OUTBOX_ENABLED === "true";
+const defaultRoyaltyBps = () => Number(process.env.CHAIN_DEFAULT_ROYALTY_BPS ?? 400);
+
+/** Queue the chain record of an NFC tag bound to an artwork. Call inside the binding transaction. */
+export async function enqueueNfcBindChainWrites(client: PoolClient, artworkId: string, tagUid: string): Promise<void> {
+  if (!chainOutboxEnabled()) return;
+  const { rows } = await client.query<{ userId: string; title: string }>(`select "userId", title from artworks where id = $1`, [artworkId]);
+  if (!rows[0]) return;
+  const query = (text: string, params: unknown[]) => client.query(text, params).then((r) => r.rows);
+  await enqueueChainWrite(query, buildRegisterWrite(artworkId, rows[0].userId, rows[0].title, defaultRoyaltyBps()));
+  await enqueueChainWrite(query, buildNfcBindWrite(artworkId, tagUid));
+}
 
 /**
  * Queue the chain writes for a released seller order. Runs inside the release
@@ -16,7 +27,7 @@ export const chainOutboxEnabled = () => process.env.CHAIN_OUTBOX_ENABLED === "tr
  */
 export async function enqueueSaleChainWrites(client: PoolClient, sellerOrderId: string): Promise<number> {
   if (!chainOutboxEnabled()) return 0;
-  const royaltyBps = Number(process.env.CHAIN_DEFAULT_ROYALTY_BPS ?? 400);
+  const royaltyBps = defaultRoyaltyBps();
   const { rows } = await client.query<{
     id: string; artwork_id: string; seller_id: string; title_snapshot: string;
     unit_price_paise: number; platform_fee_paise: number; curator_fee_paise: number;

@@ -10,7 +10,10 @@ import { z } from "zod";
 export const registryAbi = parseAbi([
   "function registerArtwork(uint256 tokenId, address owner, bytes32 metadataHash, bytes32 nfcTagUidHash, address royaltyReceiver, uint96 royaltyBps)",
   "function transferOwnership(uint256 tokenId, address to)",
+  "function bindNfcTag(uint256 tokenId, bytes32 nfcTagUidHash)",
   "error ArtworkAlreadyExists(uint256 tokenId)",
+  "error UnknownArtwork(uint256 tokenId)",
+  "error TagAlreadyBound(bytes32 nfcTagUidHash)",
 ]);
 
 export const distributorAbi = parseAbi([
@@ -53,7 +56,12 @@ export const ownershipTransferPayload = z.object({
   to: addr,
 });
 
-export const OUTBOX_KINDS = ["settlement", "artwork_register", "ownership_transfer"] as const;
+export const nfcBindPayload = z.object({
+  tokenId: uint,
+  nfcTagUidHash: hex32,
+});
+
+export const OUTBOX_KINDS = ["settlement", "artwork_register", "ownership_transfer", "nfc_bind"] as const;
 export type OutboxKind = (typeof OUTBOX_KINDS)[number];
 
 export interface ContractAddresses {
@@ -64,7 +72,7 @@ export interface ContractAddresses {
 export type PreparedCall = {
   address: Address;
   abi: typeof registryAbi | typeof distributorAbi;
-  functionName: "registerArtwork" | "recordSettlement" | "transferOwnership";
+  functionName: "registerArtwork" | "recordSettlement" | "transferOwnership" | "bindNfcTag";
   args: readonly unknown[];
   /** Revert names that mean "the chain already has this id" (success, not failure). */
   alreadyAppliedErrors: string[];
@@ -96,6 +104,11 @@ export function prepareCall(kind: string, payload: unknown, a: ContractAddresses
     const p = ownershipTransferPayload.parse(payload);
     // No "already applied" revert exists for a transfer; replays are stopped by the idempotency key (`transfer:<orderItemId>`).
     return { address: a.artworkRegistry, abi: registryAbi, functionName: "transferOwnership", args: [p.tokenId, p.to as Address], alreadyAppliedErrors: [] };
+  }
+  if (kind === "nfc_bind") {
+    const p = nfcBindPayload.parse(payload);
+    // The contract accepts one tag per artwork, ever. Its revert for that is a plain string, so a resubmit after a lost receipt dead-letters for an admin to check.
+    return { address: a.artworkRegistry, abi: registryAbi, functionName: "bindNfcTag", args: [p.tokenId, p.nfcTagUidHash as Hex], alreadyAppliedErrors: [] };
   }
   throw new Error(`unknown outbox kind: ${kind}`);
 }

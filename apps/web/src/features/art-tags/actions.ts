@@ -11,11 +11,13 @@ import { artTags, artTagScans, artworks, artistProfiles, provenanceEvents } from
 import { limitRequest } from "@/lib/rate-limit";
 import {
   attempt,
+  inTransaction,
   parseInput,
   PreconditionError,
   readSafely,
   type Result,
 } from "@/features/physical-wall/actions/shared";
+import { enqueueNfcBindChainWrites } from "@/features/blockchain/sale-chain-enqueue";
 import { getKmsClient } from "@/lib/blockchain/kms";
 import { verifySunMessage } from "@/lib/blockchain/ntag424";
 import { signQrToken, verifyQrToken } from "@/lib/blockchain/qr-signing";
@@ -122,16 +124,14 @@ export async function createTag(raw: z.input<typeof createTagSchema>): Promise<R
       tagUid = signQrToken(tagId, input.artworkId ?? "");
     }
 
-    await db.insert(artTags).values({
-      id: tagId,
-      tagType: input.tagType,
-      tagUid,
-      artworkId: input.artworkId ?? null,
-      boundBy: userId,
-      keyReference,
-      bindingStatus: input.artworkId ? "bound" : "provisioned",
-      // Same invariant as unbindTag: no artwork, no bound_at.
-      boundAt: input.artworkId ? new Date() : null,
+    await inTransaction(async (client) => {
+      await client.query(
+        // Same invariant as unbindTag: no artwork, no bound_at.
+        `insert into art_tags (id, tag_type, tag_uid, artwork_id, bound_by, key_reference, binding_status, bound_at)
+         values ($1, $2, $3, $4, $5, $6, $7, case when $4::text is null then null else now() end)`,
+        [tagId, input.tagType, tagUid, input.artworkId ?? null, userId, keyReference, input.artworkId ? "bound" : "provisioned"],
+      );
+      if (input.tagType === "nfc" && input.artworkId) await enqueueNfcBindChainWrites(client, input.artworkId, tagUid);
     });
 
     revalidatePath("/studio/tags");
@@ -159,10 +159,11 @@ export async function bindTagToArtwork(tagId: string, artworkId: string): Promis
       .where(and(eq(artworks.id, input.artworkId), eq(artworks.userId, userId)));
     if (!artwork) throw new PreconditionError("Artwork not found");
 
-    await db
-      .update(artTags)
-      .set({ artworkId: input.artworkId, boundAt: new Date(), bindingStatus: "bound" })
-      .where(eq(artTags.id, input.tagId));
+    await inTransaction(async (client) => {
+      await client.query(`update art_tags set artwork_id = $2, bound_at = now(), binding_status = 'bound' where id = $1`, [input.tagId, input.artworkId]);
+      // Only a physical chip goes on chain; a QR token can be copied.
+      if (tag.tagType === "nfc") await enqueueNfcBindChainWrites(client, input.artworkId, tag.tagUid);
+    });
 
     // BC-3.13: the binding event lands in append-only provenance — the same
     // table BC-3.08's on-chain anchoring and coa/actions.ts's mint-commitment

@@ -154,6 +154,14 @@ its place in `chain_index_cursor`, and re-reading a block inserts nothing (uniqu
 3. Only tokens the outbox registered are indexed (it maps the token back to the artwork
    through the outbox row); other tokens are skipped, and `skipped` counts them.
 
+### NFC tags
+
+Binding an NFC tag in Studio queues the artwork's registration (if not already queued) and an
+`nfc_bind` write with the hash of the chip UID. QR tags are never sent. **On chain this is permanent:**
+the contract accepts one tag per artwork and one artwork per tag, so unbinding or moving a tag in the
+app does not change the chain; such a second write ends up `dead` on the Chain writes page. Tags bound
+before the outbox was switched on are not back-filled.
+
 ## 8. Stop / roll back
 
 | Situation | Action |
