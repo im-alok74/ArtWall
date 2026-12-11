@@ -56,7 +56,7 @@ async function confirmSubmittedRoots(): Promise<number> {
 export async function GET(request: Request) {
   return runCron("merkle-root", request, async () => {
     const confirmed = await confirmSubmittedRoots();
-    // 0102: paused by an admin. Roots already sent are still confirmed (a read);
+    // 0111: paused by an admin. Roots already sent are still confirmed (a read);
     // nothing new is batched or anchored until it is resumed.
     const pause = await pipelineState();
     if (pause.paused) return { processed: 0, errors: 0, root: null, confirmed, skipped: "paused", reason: pause.reason };

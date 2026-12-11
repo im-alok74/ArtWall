@@ -5,13 +5,13 @@ import { grantTestAdminRole, makeUser, purgeTestData, q } from "@/test/fixtures"
 import { setChainPipelinePaused } from "@/features/blockchain-admin/actions/chain";
 import { pipelineState } from "@/features/blockchain/pipeline-pause";
 
-/** 0102: the app's chain pipeline switch. Blockchain Admin only, a reason to pause, audited. */
+/** 0111: the app's chain pipeline switch. Blockchain Admin only, a reason to pause, audited. */
 afterAll(async () => {
   await q(`update chain_pipeline_state set paused = false, reason = null, changed_by = null where id = 1`);
   await purgeTestData();
 });
 
-describe("chain pipeline pause (0102)", () => {
+describe("chain pipeline pause (0111)", () => {
   it("only a Blockchain Admin can pause, with a reason; the crons then read it as paused", async () => {
     await q(`update chain_pipeline_state set paused = false, reason = null where id = 1`);
     expect((await pipelineState()).paused).toBe(false);

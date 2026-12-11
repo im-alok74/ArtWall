@@ -1,4 +1,4 @@
--- 0102: an admin switch that pauses the app's chain pipeline.
+-- 0111: an admin switch that pauses the app's chain pipeline.
 --
 -- Paused, the chain-outbox worker sends nothing and the merkle-root cron
 -- anchors nothing new (it still confirms roots already sent). Writes keep

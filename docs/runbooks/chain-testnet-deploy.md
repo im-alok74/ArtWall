@@ -257,7 +257,7 @@ switched on are not back-filled.
 | Situation | Action |
 |---|---|
 | Chain writes stopped by the allowlist | Read the alert: fix the named `*_ADDRESS` or `CHAIN_ALLOWED_CONTRACTS`, or grant the missing role from the Safe. Nothing was sent; the queue drains on the next run. |
-| Stop the app's chain writes now | Blockchain Admin console > Chain writes > **Pause chain writes** (needs a reason; audited; migration 0102). The outbox worker sends nothing and the merkle-root cron anchors nothing new; writes keep being queued and go out on **Resume**. If the switch cannot be read, the crons treat it as paused. |
+| Stop the app's chain writes now | Blockchain Admin console > Chain writes > **Pause chain writes** (needs a reason; audited; migration 0111). The outbox worker sends nothing and the merkle-root cron anchors nothing new; writes keep being queued and go out on **Resume**. If the switch cannot be read, the crons treat it as paused. |
 | Stop queueing new chain writes | Set `CHAIN_OUTBOX_ENABLED=false` (rows already queued stay; the worker keeps draining them unless paused or you also unset `CHAIN_OPERATOR_KMS_KEY_ID` / `CHAIN_OPERATOR_PRIVATE_KEY`). |
 | Stop everything on chain | Pauser (the Safe) calls `pause()` on each proxy. All Phase 1 writes revert while paused. |
 | Bad contract logic | Schedule an upgrade (`scheduleUpgrade`), wait the 2-day timelock, `upgradeToAndCall`. On testnet it is usually faster to redeploy and update the addresses. |

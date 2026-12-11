@@ -16,7 +16,7 @@ export const maxDuration = 60;
  */
 export async function GET(request: Request) {
   return runCron("chain-outbox", request, async () => {
-    // 0102: an admin paused the pipeline. Nothing is sent; queued writes wait.
+    // 0111: an admin paused the pipeline. Nothing is sent; queued writes wait.
     const pause = await pipelineState();
     if (pause.paused) return { processed: 0, skipped: "paused", reason: pause.reason };
     const now = new Date();

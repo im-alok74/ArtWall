@@ -47,7 +47,7 @@ export async function retryChainWrite(raw: unknown): Promise<Result<null>> {
 const pauseInput = z.object({ paused: z.boolean(), reason: z.string().trim().max(500).optional() });
 
 /**
- * Pause or resume the app's chain pipeline (0102): the outbox worker and the
+ * Pause or resume the app's chain pipeline (0111): the outbox worker and the
  * merkle-root anchoring. Blockchain Admin only, audited. Pausing needs a reason.
  * This never touches the contracts; their pause() is the Safe's.
  */
