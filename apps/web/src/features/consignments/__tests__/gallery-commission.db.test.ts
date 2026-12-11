@@ -26,7 +26,7 @@ beforeAll(async () => {
   }
 });
 
-const address = { name: "Asha Rao", phone: "9876543210", line1: "12 MG Road", city: "Jaipur", state: "Rajasthan", pincode: "302001" };
+const address = { name: "Asha Rao", phone: "9876543210", line1: "12 MG Road", line2: "", city: "Jaipur", state: "Rajasthan", pincode: "302001" };
 
 async function gallery(): Promise<TestUser> {
   const u = await makeUser();
