@@ -42,3 +42,19 @@ create table if not exists artwork_royalties (
   request_id       text        not null references artwork_royalty_requests(id) on delete cascade,
   updated_at       timestamptz not null default now()
 );
+
+-- Closed to the browser roles like every other table (0089): the app reads and
+-- writes through its own connection, and the least-privilege role sees every row.
+alter table artwork_royalty_requests enable row level security;
+alter table artwork_royalties enable row level security;
+
+do $do$
+begin
+  if exists (select 1 from pg_roles where rolname = 'artwall_app') then
+    drop policy if exists artwall_app_all on artwork_royalty_requests;
+    create policy artwall_app_all on artwork_royalty_requests for all to artwall_app using (true) with check (true);
+    drop policy if exists artwall_app_all on artwork_royalties;
+    create policy artwall_app_all on artwork_royalties for all to artwall_app using (true) with check (true);
+  end if;
+end
+$do$;
