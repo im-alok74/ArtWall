@@ -251,7 +251,9 @@ check them against step 1 once. After step 4:
 ### NFC tags
 
 Set `CHAIN_NFC_HASH_KEY` (32+ random characters, e.g. `openssl rand -hex 32`) wherever
-`CHAIN_OUTBOX_ENABLED=true`; without it, binding an NFC tag fails. Keep it with the other secrets and
+`CHAIN_OUTBOX_ENABLED=true`; without it (or with fewer than 32 characters) the server refuses to
+start (`src/instrumentation.ts`, "chain configuration: CHAIN_NFC_HASH_KEY ..."), so a deploy fails
+loudly instead of the first NFC bind failing for a user. Keep it with the other secrets and
 do not rotate it: the chain holds HMACs made with it.
 
 Binding an NFC tag in Studio queues the artwork's registration (if not already queued) and an

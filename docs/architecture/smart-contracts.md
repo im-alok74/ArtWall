@@ -58,7 +58,8 @@ Two places where the boundary is easy to get wrong:
   app commits `HMAC-SHA256(CHAIN_NFC_HASH_KEY, "artwall:nfc:v2:" + uid)`, with
   the uid as 14 lowercase hex characters. The key stays server-side; losing or
   changing it means existing commitments can no longer be matched to a chip.
-  A tag is set once per artwork by the operator (`TagAlreadySet(tokenId, existing)`).
+  A tag is set once per artwork by the operator (`TagAlreadySet(tokenId, existing)`), and
+  `bindNfcTag` counts against the §118 daily write cap like every other operator write.
   Rule 15 ("tag replacement creates a new immutable event"):
   `replaceNfcTag(tokenId, newHash, reason)` is **admin-only** (the Safe), because
   moving an artwork's physical proof to another chip is exactly what a stolen
