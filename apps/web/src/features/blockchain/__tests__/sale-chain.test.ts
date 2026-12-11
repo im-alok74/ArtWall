@@ -38,6 +38,8 @@ describe("NFC bind", () => {
     expect(hashOf(UID)).not.toBe(keccak256(toBytes(`artwall:nfc:v1:${UID}`))); // not the guessable unkeyed hash
     expect(JSON.stringify(w).toLowerCase()).not.toContain(UID);
     expect(prepareCall(w.kind, w.payload, A)).toMatchObject({ address: A.artworkRegistry, functionName: "bindNfcTag" });
+    // The bind waits for the artwork's register instead of reverting UnknownArtwork.
+    expect(w.dependsOn).toEqual([`artwork:${tokenIdFor("art_1")}`]);
   });
   it("refuses to hash without a real key", () => {
     expect(() => buildNfcBindWrite("art_1", UID, "")).toThrow(/CHAIN_NFC_HASH_KEY/);

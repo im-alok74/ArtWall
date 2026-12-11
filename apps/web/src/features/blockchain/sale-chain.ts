@@ -99,7 +99,8 @@ export function buildNfcBindWrite(artworkId: string, tagUid: string, hashKey: st
   const tokenId = tokenIdFor(artworkId);
   const payload = { tokenId, nfcTagUidHash: nfcUidCommitment(tagUid, hashKey) };
   nfcBindPayload.parse(payload);
-  return { idempotencyKey: `nfc:${tokenId}:${payload.nfcTagUidHash}`, kind: "nfc_bind", payload };
+  // bindNfcTag reverts UnknownArtwork until the register lands: wait for it (0100) instead of burning attempts.
+  return { idempotencyKey: `nfc:${tokenId}:${payload.nfcTagUidHash}`, kind: "nfc_bind", payload, dependsOn: [artworkRegisterKey(artworkId)] };
 }
 
 /** Register the artwork (first sale) then record its settlement. Validated against the same schemas the worker uses. */
