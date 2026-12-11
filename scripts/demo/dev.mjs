@@ -36,16 +36,15 @@ const shell = process.platform === "win32";
 // environment instead; process env also wins over anything in apps/web/.env.
 const prodEnv = { ...process.env, ...env, NODE_ENV: "production", NEXT_TELEMETRY_DISABLED: "1" };
 
-// Build before Docker's services start: the build needs no database, and the
-// laptop then never has the build and the containers competing for memory.
-if (PROD) buildIfNeeded();
-
 if (!has("docker", ["info"])) fail("Docker is not running. Start Docker Desktop first.");
 const status = run("pnpm", ["exec", "supabase", "status"], { capture: true, allowFail: true });
 if (status.status !== 0) {
   log("dev", "local Supabase is not running, starting it (run `pnpm demo:up` if this is a fresh machine)");
   run("node", ["scripts/demo/supabase-start.mjs"]);
 }
+// After Supabase, because the build needs the database (the sitemap queries it);
+// before the chain, to leave the build as much memory as possible.
+if (PROD) buildIfNeeded();
 await ensureChain();
 
 const app = PROD
