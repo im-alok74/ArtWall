@@ -60,6 +60,13 @@ variable is appended after the old ones. The base contract's two new slots (`dai
 This is a manual diff, not the OpenZeppelin upgrades plugin; nothing is deployed yet, so it protects
 only a future upgrade from this layout.
 
+Since 2026-12-11 the layout is checked on every push: CI runs `script/storage-layout.sh` and diffs
+it against `contracts/storage-layout.txt` (AST ids stripped, array lengths kept). After the
+NFC rule-15 and allowlist branches, ArtworkRegistry's own state runs slot 51 (`_artworks`) to slot
+62 (`_nfcTagHistory`), with `merkleVerifier` (59), `allowedCoa` (60), `retiredNfcTagOf` (61) and
+`_nfcTagHistory` (62) appended in that order; the base keeps `__gap` at `uint256[46]` from slot 5.
+A change to the snapshot in a PR is the reviewer's cue to confirm nothing above the new lines moved.
+
 ## Gas (forge test --gas-report, median)
 
 | Function | Median gas |
