@@ -324,7 +324,8 @@ The indexer alerted that a role, pause, upgrade, cap or wiring changed on a cont
 - Slither, the Echidna runs (10,000 calls, then the 100,000-call run recorded on 2026-12-09:
   100,020 calls, all 5 properties passing), a manual upgrade-layout diff and a gas table are in
   `contracts/SLITHER.md`. Foundry invariants for the registry and exhibitions are in
-  `contracts/test/RegistryExhibitionInvariant.t.sol`. Aderyn and an external audit are not done.
+  `contracts/test/RegistryExhibitionInvariant.t.sol`. Aderyn was retired by Cyfrin on 2026-11-17
+  with no supported install, so it is not run (see `contracts/SLITHER.md`). An external audit is not done.
 - This runbook has not been executed against Base Sepolia. The commands match
   what ran on a local Anvil node; the testnet-specific parts (explorer
   verification, Safe, faucet) are untested.

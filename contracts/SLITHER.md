@@ -77,8 +77,16 @@ All fit comfortably in a block; on Base a settlement record is cents at typical 
 
 ## Not covered
 
-Aderyn (no install route: npm package 404, release downloads withdrawn) and an external audit are
-still outstanding.
+Aderyn is not run, and will not be: Cyfrin retired it on 2026-11-17 and archived the repository.
+Its README now says there are no supported installation or upgrade paths, and the npm and Homebrew
+publishers are withdrawn (checked 2026-12-11 at github.com/Cyfrin/aderyn). Running an unmaintained
+binary built from the archived source would add a tool nobody patches, so the Bible's Aderyn item is
+closed as "not available" rather than done.
+
+What covers the same ground today: Slither on every push, failing on any High (the CI `slither`
+job, triage above); the Echidna runs on the distributor; the Foundry invariants on the registry
+and exhibitions; and the upgrade-layout diff. An external audit is still outstanding and is the
+one remaining review before mainnet.
 
 ## Foundry invariants (registry and exhibitions)
 
