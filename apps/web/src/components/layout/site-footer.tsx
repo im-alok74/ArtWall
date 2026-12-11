@@ -32,9 +32,14 @@ const exploreLinks = navItems.flatMap((item) => {
   return children.length > 0 ? [...children] : [item];
 });
 
+// Team is both a Services child (so it is in Explore) and a secondary item, so
+// "More" drops anything Explore already lists rather than repeating it.
+const exploreHrefs = new Set(exploreLinks.map((link) => link.href));
+const moreLinks = secondaryNavItems.filter((item) => !exploreHrefs.has(item.href));
+
 const columns = [
   { heading: "Explore", links: exploreLinks },
-  { heading: "More", links: [...secondaryNavItems] },
+  { heading: "More", links: moreLinks },
 ] as const;
 
 /**
