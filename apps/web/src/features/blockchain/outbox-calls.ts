@@ -15,11 +15,13 @@ export const registryAbi = parseAbi([
   "error UnknownArtwork(uint256 tokenId)",
   "error TagAlreadyBound(bytes32 nfcTagUidHash)",
   "error TagAlreadySet(uint256 tokenId, bytes32 existing)",
+  "error DailyWriteCapReached(uint256 cap)",
 ]);
 
 export const distributorAbi = parseAbi([
   "function recordSettlement(bytes32 saleId, uint256 artworkTokenId, uint256 amountMinor, uint8 saleType, uint256 wallSlotId, (uint16 platformBps, uint16 artistBps, uint16 wallOwnerBps, uint16 curatorBps, uint16 originalArtistBps) bps)",
   "error SaleAlreadyDistributed(bytes32 saleId)",
+  "error DailyWriteCapReached(uint256 cap)",
 ]);
 
 const hex32 = z.string().regex(/^0x[0-9a-fA-F]{64}$/);
@@ -145,4 +147,9 @@ export function revertName(err: unknown): string | null {
 export function isAlreadyApplied(err: unknown, names: string[]): boolean {
   const n = revertName(err);
   return n !== null && names.includes(n);
+}
+
+/** The contract's §118 daily write cap is used up for today (ArtwallUpgradeable.rateLimited). */
+export function isDailyCapReached(err: unknown): boolean {
+  return revertName(err) === "DailyWriteCapReached";
 }

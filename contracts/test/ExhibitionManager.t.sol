@@ -314,4 +314,41 @@ contract ExhibitionManagerTest is Test {
         vm.prank(gateway);
         mgr.cancel(1);
     }
+
+    /// Rule 30: an exhibition cannot be hung before its window, so its record
+    /// never says Active early. Once the window opens, activate and end both work.
+    function test_activateBeforeStartReverts_thenWorksAtStart() public {
+        _attest();
+        uint64 startAt = uint64(block.timestamp + 2 days);
+        vm.prank(gateway);
+        mgr.scheduleExhibition(1, SLOT, TOKEN, startAt, startAt + 7 days);
+
+        vm.prank(gateway);
+        vm.expectRevert(abi.encodeWithSelector(ExhibitionManager.NotStarted.selector, uint256(1), startAt));
+        mgr.activate(1);
+
+        vm.warp(startAt);
+        vm.startPrank(gateway);
+        mgr.activate(1);
+        vm.warp(startAt + 1 days);
+        mgr.end(1);
+        vm.stopPrank();
+        ExhibitionManager.Exhibition memory e = mgr.getExhibition(1);
+        assertEq(uint8(e.status), uint8(ExhibitionManager.Status.Ended));
+        assertEq(e.endAt, startAt + 1 days);
+    }
+
+    /// A window that has already closed is refused, so it cannot block the
+    /// slot and the artwork for an exhibition that can never run.
+    function test_scheduleRejectsWindowAlreadyOver() public {
+        _attest();
+        vm.warp(block.timestamp + 10 days);
+        uint64 startAt = uint64(block.timestamp - 5 days);
+        uint64 endAt = uint64(block.timestamp);
+        vm.prank(gateway);
+        vm.expectRevert(abi.encodeWithSelector(ExhibitionManager.BadWindow.selector, startAt, endAt));
+        mgr.scheduleExhibition(1, SLOT, TOKEN, startAt, endAt);
+        assertEq(mgr.activeExhibitionOfSlot(SLOT), 0);
+        assertEq(mgr.activeExhibitionOfArtwork(TOKEN), 0);
+    }
 }

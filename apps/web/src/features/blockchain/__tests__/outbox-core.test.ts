@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   AlreadyAppliedError,
+  DailyCapReachedError,
+  nextUtcMidnight,
   backoffMs,
   runOutbox,
   type OutboxChain,
@@ -140,5 +142,35 @@ describe("backoffMs", () => {
     expect(backoffMs(2)).toBe(60_000);
     expect(backoffMs(3)).toBe(120_000);
     expect(backoffMs(20)).toBe(3_600_000);
+  });
+});
+
+describe("daily write cap (§118)", () => {
+  it("defers to just after 00:00 UTC without counting an attempt", async () => {
+    const s = new MemStore();
+    s.add("a", { attempts: 2 });
+    const capped = chain({ submit: async () => { throw new DailyCapReachedError(); } });
+
+    const res = await runOutbox(s, capped, T0, { maxAttempts: 3 });
+    expect(res.capped).toBe(1);
+    expect(res.dead).toBe(0);
+    expect(s.get("a").status).toBe("pending");
+    expect(s.get("a").attempts).toBe(2); // unchanged, even one short of maxAttempts
+    expect(s.get("a").nextAttemptAt.toISOString()).toBe("2026-12-09T00:01:00.000Z");
+
+    // Many capped runs in a row still never dead-letter it.
+    for (let i = 0; i < 10; i++) await runOutbox(s, capped, later(i * 60_000), { maxAttempts: 3 });
+    expect(s.get("a").status).toBe("pending");
+    expect(s.get("a").attempts).toBe(2);
+
+    // After midnight the write goes through.
+    const ok = chain();
+    expect((await runOutbox(s, ok, new Date("2026-12-09T00:02:00Z"))).submitted).toBe(1);
+    expect(s.get("a").status).toBe("submitted");
+  });
+
+  it("nextUtcMidnight rolls over month and year ends", () => {
+    expect(nextUtcMidnight(new Date("2026-12-31T23:59:59Z")).toISOString()).toBe("2027-01-01T00:01:00.000Z");
+    expect(nextUtcMidnight(new Date("2026-02-28T05:00:00Z")).toISOString()).toBe("2026-03-01T00:01:00.000Z");
   });
 });

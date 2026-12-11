@@ -101,6 +101,7 @@ contract ExhibitionManager is ArtwallUpgradeable {
     error WindowOver(uint256 exhibitionId, uint64 endAt);
     error ArtworkAlreadyExhibiting(uint256 artworkTokenId, uint256 exhibitionId);
     error NotStartedUseCancel(uint256 exhibitionId, uint64 startAt);
+    error NotStarted(uint256 exhibitionId, uint64 startAt);
 
     function initialize(address admin, address operator, address wallRegistry_, address artworkRegistry_)
         external
@@ -164,6 +165,9 @@ contract ExhibitionManager is ArtwallUpgradeable {
         uint256 busy = activeExhibitionOfArtwork[artworkTokenId];
         if (busy != 0) revert ArtworkAlreadyExhibiting(artworkTokenId, busy);
         if (endAt <= startAt) revert BadWindow(startAt, endAt);
+        // A window that has already closed would hold the slot and the artwork
+        // until someone cancelled it, for an exhibition that can never run.
+        if (endAt <= block.timestamp) revert BadWindow(startAt, endAt);
 
         _exhibitions[exhibitionId] = Exhibition({
             slotId: slotId,
@@ -188,6 +192,10 @@ contract ExhibitionManager is ArtwallUpgradeable {
     function activate(uint256 exhibitionId) external whenNotPaused onlyOperator rateLimited {
         Exhibition storage e = _requireExhibition(exhibitionId);
         if (e.status != Status.Scheduled) revert IllegalTransition(e.status, Status.Active);
+        // Hanging early would leave a record that is Active before its window,
+        // which then could not be ended (end() refuses a window that has not
+        // started) and would have to be wrongly marked Cancelled (rule 30).
+        if (block.timestamp < e.startAt) revert NotStarted(exhibitionId, e.startAt);
         if (block.timestamp >= e.endAt) revert WindowOver(exhibitionId, e.endAt);
         if (!isEligible(e.artworkTokenId)) revert ArtworkNotEligible(e.artworkTokenId);
         e.status = Status.Active;
@@ -203,7 +211,11 @@ contract ExhibitionManager is ArtwallUpgradeable {
         if (e.status != Status.Scheduled && e.status != Status.Active) {
             revert IllegalTransition(e.status, Status.Ended);
         }
-        if (block.timestamp < e.startAt) revert NotStartedUseCancel(exhibitionId, e.startAt);
+        // Only a Scheduled exhibition can still be before its start; activate()
+        // refuses to run early, so an Active one has always started.
+        if (e.status == Status.Scheduled && block.timestamp < e.startAt) {
+            revert NotStartedUseCancel(exhibitionId, e.startAt);
+        }
         e.status = Status.Ended;
         e.endAt = uint64(block.timestamp);
         _release(e, exhibitionId);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 
-import { isAlreadyApplied, prepareCall, revertName } from "@/features/blockchain/outbox-calls";
+import { isAlreadyApplied, isDailyCapReached, prepareCall, revertName } from "@/features/blockchain/outbox-calls";
 
 const A = {
   artworkRegistry: "0x00000000000000000000000000000000000000a1" as const,
@@ -70,5 +70,14 @@ describe("already-applied detection", () => {
     expect(isAlreadyApplied(wrapped("RoyaltyBelowMinimum"), ["SaleAlreadyDistributed"])).toBe(false);
     expect(isAlreadyApplied(new Error("rpc down"), ["SaleAlreadyDistributed"])).toBe(false);
     expect(isAlreadyApplied(null, ["x"])).toBe(false);
+  });
+});
+
+describe("daily cap revert detection", () => {
+  const wrapped = (name: string) => ({ name: "ContractFunctionExecutionError", cause: { name: "ContractFunctionRevertedError", data: { errorName: name } } });
+  it("recognises DailyWriteCapReached through viem's cause chain, and nothing else", () => {
+    expect(isDailyCapReached(wrapped("DailyWriteCapReached"))).toBe(true);
+    expect(isDailyCapReached(wrapped("SaleAlreadyDistributed"))).toBe(false);
+    expect(isDailyCapReached(new Error("rpc down"))).toBe(false);
   });
 });

@@ -177,6 +177,7 @@ switched on are not back-filled.
 | Stop new chain writes now | Set `CHAIN_OUTBOX_ENABLED=false` (rows already queued stay; the worker keeps draining them unless you also unset `CHAIN_OPERATOR_KMS_KEY_ID` / `CHAIN_OPERATOR_PRIVATE_KEY`). |
 | Stop everything on chain | Pauser (the Safe) calls `pause()` on each proxy. All Phase 1 writes revert while paused. |
 | Bad contract logic | Schedule an upgrade (`scheduleUpgrade`), wait the 2-day timelock, `upgradeToAndCall`. On testnet it is usually faster to redeploy and update the addresses. |
+| Daily cap used up | The outbox defers capped writes to just after 00:00 UTC without spending an attempt, and alerts the admins once that day. If real volume caused it, the Safe raises it with `setDailyWriteCap`. If not (a leaked operator key may have spent it): the pauser `pause()`s the proxies, the Safe revokes `OPERATOR_ROLE` from the old key and grants a new one, then calls `setDailyWriteCap` (setting it again also covers the case where the leak lowered nothing but you want a fresh value) and `unpause()`s. Writes counted today stay counted until 00:00 UTC. |
 | Leaked operator key | Safe revokes `OPERATOR_ROLE` on every proxy and grants it to a new address; rotate `CHAIN_OPERATOR_PRIVATE_KEY`, or for KMS disable the key and create a new one. |
 
 ## Reorg
