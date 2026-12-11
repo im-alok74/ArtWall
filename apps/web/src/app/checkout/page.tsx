@@ -7,9 +7,22 @@ import { requireBuyerPage } from "@/features/orders/authorize";
 import { loadCart } from "@/features/orders/cart";
 import { CheckoutForm } from "@/features/orders/components/checkout-form";
 import { formatINR } from "@/features/physical-wall/money";
+import { loadTrustDimensionLevels } from "@/features/policy/trust";
+import { TrustPanel } from "@/features/policy/trust-panel";
 
 export const metadata: Metadata = { title: "Checkout", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
+
+/** The artwork page's trust panel for one line, collapsed. Read uncached: this is the point of purchase. */
+async function LineTrust({ artworkId, title }: { artworkId: string; title: string }) {
+  const levels = await loadTrustDimensionLevels(artworkId);
+  return (
+    <details className="mt-3 text-sm">
+      <summary className="wrap-anywhere cursor-pointer underline">Trust &amp; provenance: {title}</summary>
+      <TrustPanel levels={levels} />
+    </details>
+  );
+}
 
 export default async function CheckoutPage({ searchParams }: { searchParams: Promise<{ only?: string | string[]; offer?: string | string[] }> }) {
   const { only: raw, offer: rawOffer } = await searchParams;
@@ -36,6 +49,7 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
           </p>
           <p className="text-ink-muted mt-2 text-xs">Pay by {offer.payUntil.toLocaleString("en-IN")}. Your payment is held in escrow until you confirm delivery.</p>
         </section>
+        <LineTrust artworkId={offer.artworkId} title={offer.title} />
         <CheckoutForm prefillName={buyer.name} prefillEmail={buyer.email} offerId={offerId} />
       </div>
     );
@@ -78,6 +92,9 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
           </Link>
         </p>
       </section>
+      {cart.lines.map((l) => (
+        <LineTrust key={l.artworkId} artworkId={l.artworkId} title={l.title} />
+      ))}
       <CheckoutForm prefillName={buyer.name} prefillEmail={buyer.email} onlyArtworkId={only} />
     </div>
   );

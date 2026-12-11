@@ -165,10 +165,10 @@ export async function loadTrustDimensionLevels(artworkId: string): Promise<Trust
   }>(
     `select
        u.artist_verification_status,
-       (select max(c.coa_level) from coa_certificates c where c.artwork_id = a.id) as coa_level,
-       -- Highest tier reached by any live certificate. A revoked one no longer
-       -- counts as a held COA, unlike coa_level above, which deliberately
-       -- records the mint progress a revoked certificate once reached (0046).
+       -- Level and tier of live certificates only. The coa_level column keeps
+       -- the progress a revoked row once reached (0046); it is not shown.
+       (select max(c.coa_level) from coa_certificates c
+          where c.artwork_id = a.id and c.status <> 'revoked') as coa_level,
        (select max(c.coa_tier) from coa_certificates c
           where c.artwork_id = a.id and c.status <> 'revoked') as coa_tier,
        a.certification_path,
