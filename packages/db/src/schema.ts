@@ -983,6 +983,7 @@ export const provenanceEvents = pgTable("provenance_events", {
 export const chainIndexCursor = pgTable("chain_index_cursor", {
   name: text("name").primaryKey(),
   lastBlock: bigint("last_block", { mode: "number" }).notNull(),
+  lastHash: text("last_hash"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

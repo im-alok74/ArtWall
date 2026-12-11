@@ -7,6 +7,9 @@
  * Safety properties:
  *  - Only blocks at least `confirmations` deep are read, so a shallow reorg
  *    cannot leave a phantom event in the timeline.
+ *  - A deeper reorg is detected: the hash of the last block read is stored, and
+ *    if the chain now disagrees the run writes nothing and reports it. It does
+ *    not repair itself (the timeline is append-only), a person has to look.
  *  - Rows are keyed by (tx_hash, log_index); re-reading a range inserts nothing.
  *  - The cursor moves in the same statement as the inserts, so a crash either
  *    keeps both or neither and the next run re-reads the same range.
@@ -42,16 +45,19 @@ export interface ProvenanceInsert {
 
 export interface IndexerChain {
   blockNumber(): Promise<number>;
+  blockHash(block: number): Promise<string>;
   /** Decoded events with `from <= block <= to`, any order. */
   events(from: number, to: number): Promise<ChainEvent[]>;
 }
 
 export interface IndexerStore {
   getCursor(): Promise<number | null>;
+  /** Hash of the cursor block as it was when read; null for a cursor saved before hashes were. */
+  getCursorHash(): Promise<string | null>;
   /** token id (decimal) -> artwork id, for the tokens this app wrote. */
   resolveArtworks(tokenIds: string[]): Promise<Map<string, string>>;
   /** Insert the rows (idempotently) and set the cursor to `cursor`, atomically. Returns rows actually inserted. */
-  apply(rows: ProvenanceInsert[], cursor: number): Promise<number>;
+  apply(rows: ProvenanceInsert[], cursor: number, cursorHash: string): Promise<number>;
 }
 
 export interface IndexerOptions {
@@ -108,6 +114,8 @@ export interface IndexerResult {
   events: number;
   inserted: number;
   skipped: number;
+  /** Set when the chain no longer has the block the cursor points at. Nothing was read or written. */
+  reorgAt?: number;
 }
 
 export async function runIndexer(store: IndexerStore, chain: IndexerChain, opts: IndexerOptions): Promise<IndexerResult> {
@@ -120,8 +128,15 @@ export async function runIndexer(store: IndexerStore, chain: IndexerChain, opts:
   const safeHead = (await chain.blockNumber()) - confirmations;
   const result: IndexerResult = { from, to: from - 1, events: 0, inserted: 0, skipped: 0 };
 
+  if (cursor !== null) {
+    const saved = await store.getCursorHash();
+    if (saved && (await chain.blockHash(cursor)) !== saved) return { ...result, reorgAt: cursor };
+  }
+
   for (let i = 0; i < maxChunks && from <= safeHead; i++) {
     const to = Math.min(from + chunk - 1, safeHead);
+    // Hash first: a reorg landing after this line leaves the old hash stored, so the next run catches it.
+    const toHash = await chain.blockHash(to);
     const events = (await chain.events(from, to)).sort((a, b) => a.blockNumber - b.blockNumber || a.logIndex - b.logIndex);
     const known = await store.resolveArtworks([...new Set(events.map((e) => e.tokenId))]);
 
@@ -135,7 +150,7 @@ export async function runIndexer(store: IndexerStore, chain: IndexerChain, opts:
       rows.push(toProvenance(e, artworkId, opts.newId()));
     }
 
-    result.inserted += await store.apply(rows, to);
+    result.inserted += await store.apply(rows, to, toHash);
     result.events += events.length;
     result.to = to;
     from = to + 1;

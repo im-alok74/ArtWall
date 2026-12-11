@@ -163,10 +163,25 @@ its place in `chain_index_cursor`, and re-reading a block inserts nothing (uniqu
 | Bad contract logic | Schedule an upgrade (`scheduleUpgrade`), wait the 2-day timelock, `upgradeToAndCall`. On testnet it is usually faster to redeploy and update the addresses. |
 | Leaked operator key | Safe revokes `OPERATOR_ROLE` on every proxy and grants it to a new address; rotate `CHAIN_OPERATOR_PRIVATE_KEY`, or for KMS disable the key and create a new one. |
 
+## Reorg
+
+The indexer stores the hash of the last block it read. If the chain later disagrees, it writes
+nothing, reports `reorgAt` on every run and alerts the admins. To resume:
+
+1. Confirm on a block explorer that block `reorgAt` really changed (and not that the RPC node is
+   serving a fork).
+2. Rewind the cursor to well before the fork; events are re-read and already-stored ones are skipped:
+   `update chain_index_cursor set last_block = <block before the fork>, last_hash = null where name = 'chain';`
+3. `provenance_events` is append-only, so timeline rows from the dropped blocks stay. List them with
+   `select id, tx_hash from provenance_events where (metadata->>'blockNumber')::bigint > <block before the fork>;`
+   and check each `tx_hash` on the explorer.
+4. A write the outbox marked confirmed in a dropped block may not be on chain any more. Check those
+   transactions too before assuming a sale is recorded.
+
 ## Known gaps (do not treat as mainnet-ready)
 
 - The KMS signer is unit tested and sends real transactions through a local node with a KMS-shaped signer, but it has not been run against a real AWS KMS key.
-- The indexer reads a fixed 3-block depth and does not detect a deeper reorg; fine on Base, revisit before mainnet.
+- A reorg deeper than the indexer's 3-block depth is detected but not repaired automatically (see Reorg above), and the outbox does not re-check writes it already confirmed.
 - The Chain writes page (Blockchain Admin console) shows the queue, the indexer block and wiring, and can retry a dead write. It cannot pause the pipeline (that is still the `CHAIN_OUTBOX_ENABLED` setting) and has not been looked at in a browser.
 - Settlement is primary-sale only, with `wallOwnerBps` = 0 (decided 2026-12-09: wall owners earn
   the booking fee only at launch; no sales share; resale deferred). Reasons: marketplace orders
