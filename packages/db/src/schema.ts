@@ -1317,6 +1317,10 @@ export const venues = pgTable("venues", {
   /** Whether this venue appears in the artist-facing wall search. */
   listed: boolean("listed").notNull().default(false),
   description: text("description"),
+  /** 'basic' | 'pro' | 'enterprise' (0102, Bible §12 WaaS tiers). */
+  waasTier: text("waas_tier").notNull().default("basic"),
+  /** Who registered the venue (0102). Null for admin- or seed-created venues. */
+  createdBy: text("created_by"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -1674,7 +1678,7 @@ export const venueRoleAssignments = pgTable("venue_role_assignments", {
   id: text("id").primaryKey(),
   userId: text("user_id").notNull(),
   venueId: text("venue_id").notNull(),
-  /** 'wall_manager' | 'wall_consultant' — distinct roles, never interchangeable. */
+  /** 'venue_owner' | 'wall_manager' | 'wall_consultant' (0102) — distinct roles, never interchangeable. */
   role: text("role").notNull(),
   grantedBy: text("granted_by"),
   grantedAt: timestamp("granted_at", { withTimezone: true }).notNull().defaultNow(),
