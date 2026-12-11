@@ -117,6 +117,32 @@ jobs:
         run: forge test -vvv
         working-directory: contracts
 
+  # §118 / audit trail: Slither over the contracts on every push, failing on
+  # any High finding. The full text output stays in the job log so a reviewer
+  # who cannot run Foundry can read it. Triage of accepted findings lives in
+  # contracts/SLITHER.md.
+  slither:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Slither and solc 0.8.24
+        run: |
+          pip install slither-analyzer solc-select
+          solc-select install 0.8.24
+          solc-select use 0.8.24
+
+      - name: Slither (fails on High)
+        working-directory: contracts
+        run: slither . --filter-paths "lib/|test/|script/|echidna/" --fail-high
+
   # The Railway scheduler (apps/api). Plain Node, no database and no network
   # access needed — run-job.test.js stubs global fetch — so this is the
   # cheapest job in the workflow.
