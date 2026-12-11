@@ -3,10 +3,31 @@ import "server-only";
 import type { PoolClient } from "pg";
 
 import { enqueueChainWrite } from "@/features/blockchain/outbox-store";
-import { buildSaleChainWrites, buildTransferWrite, type SaleItem } from "@/features/blockchain/sale-chain";
+import { buildNfcBindWrite, buildRegisterWrite, buildSaleChainWrites, buildTransferWrite, tokenIdFor, type SaleItem } from "@/features/blockchain/sale-chain";
 
 /** Off by default: nothing is queued (and chain_outbox, migration 0090, is not touched) until this is "true". */
 export const chainOutboxEnabled = () => process.env.CHAIN_OUTBOX_ENABLED === "true";
+const defaultRoyaltyBps = () => Number(process.env.CHAIN_DEFAULT_ROYALTY_BPS ?? 400);
+
+/**
+ * Queue the chain record of an NFC tag bound to an artwork. Call inside the binding transaction.
+ * Returns the idempotency key when the artwork already had a DIFFERENT tag queued: the chain will
+ * refuse this one, so the caller must tell an admin once the transaction has committed.
+ */
+export async function enqueueNfcBindChainWrites(client: PoolClient, artworkId: string, tagUid: string): Promise<string | null> {
+  if (!chainOutboxEnabled()) return null;
+  const { rows } = await client.query<{ userId: string; title: string }>(`select "userId", title from artworks where id = $1`, [artworkId]);
+  if (!rows[0]) return null;
+  const query = (text: string, params: unknown[]) => client.query(text, params).then((r) => r.rows);
+  const bind = buildNfcBindWrite(artworkId, tagUid, process.env.CHAIN_NFC_HASH_KEY ?? "");
+  const { rows: other } = await client.query(
+    `select 1 from chain_outbox where kind = 'nfc_bind' and payload->>'tokenId' = $1 and idempotency_key <> $2 limit 1`,
+    [tokenIdFor(artworkId), bind.idempotencyKey],
+  );
+  await enqueueChainWrite(query, buildRegisterWrite(artworkId, rows[0].userId, rows[0].title, defaultRoyaltyBps()));
+  await enqueueChainWrite(query, bind);
+  return other.length ? bind.idempotencyKey : null;
+}
 
 /**
  * Queue the chain writes for a released seller order. Runs inside the release
@@ -16,7 +37,7 @@ export const chainOutboxEnabled = () => process.env.CHAIN_OUTBOX_ENABLED === "tr
  */
 export async function enqueueSaleChainWrites(client: PoolClient, sellerOrderId: string): Promise<number> {
   if (!chainOutboxEnabled()) return 0;
-  const royaltyBps = Number(process.env.CHAIN_DEFAULT_ROYALTY_BPS ?? 400);
+  const royaltyBps = defaultRoyaltyBps();
   const { rows } = await client.query<{
     id: string; artwork_id: string; seller_id: string; title_snapshot: string;
     unit_price_paise: number; platform_fee_paise: number; curator_fee_paise: number;

@@ -61,7 +61,7 @@ export async function viemOutboxChain(
         } as never);
         return await wallet.writeContract(request as never);
       } catch (err) {
-        if (isAlreadyApplied(err, call.alreadyAppliedErrors)) throw new AlreadyAppliedError();
+        if (isAlreadyApplied(err, call.alreadyAppliedErrors) || call.appliedByRevert?.(err)) throw new AlreadyAppliedError();
         throw err;
       }
     },

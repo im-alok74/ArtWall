@@ -260,3 +260,8 @@ export function diversifyTagKey(masterKey: Buffer, tagUid: Uint8Array, purpose: 
   input.set(tagUid, 1);
   return Buffer.from(aesCmac(masterKey, input));
 }
+
+/** An NTAG424 UID is 7 bytes. One spelling everywhere: 14 lowercase hex, no `:`, `-` or spaces. */
+export function normaliseNfcUid(uid: string): string {
+  return uid.replace(/[\s:-]/g, "").toLowerCase();
+}

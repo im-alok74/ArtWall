@@ -1,11 +1,12 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
+import { keccak256, toBytes } from "viem";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/features/physical-wall/actions/shared", () => ({ newId: (p: string) => `${p}_x` }));
 vi.mock("@/lib/db", () => ({ getSql: () => ({}) }));
 
 import { prepareCall } from "@/features/blockchain/outbox-calls";
-import { buildSaleChainWrites, buildTransferWrite, pseudonymAddress, saleIdFor, splitBps, tokenIdFor, type SaleItem } from "@/features/blockchain/sale-chain";
+import { buildNfcBindWrite, buildRegisterWrite, buildSaleChainWrites, buildTransferWrite, pseudonymAddress, saleIdFor, splitBps, tokenIdFor, type SaleItem } from "@/features/blockchain/sale-chain";
 import { enqueueSaleChainWrites } from "@/features/blockchain/sale-chain-enqueue";
 
 const ITEM: SaleItem = {
@@ -22,6 +23,41 @@ describe("ids", () => {
     expect(saleIdFor("oi_1")).toMatch(/^0x[0-9a-f]{64}$/);
     expect(pseudonymAddress("user-1")).toMatch(/^0x[0-9a-f]{40}$/);
     expect(pseudonymAddress("user-1")).not.toBe(pseudonymAddress("user-2"));
+  });
+});
+
+describe("NFC bind", () => {
+  const KEY = "k".repeat(32);
+  const UID = "04a1b2c3d4e5f6";
+  const hashOf = (uid: string, key = KEY) => (buildNfcBindWrite("art_1", uid, key).payload as { nfcTagUidHash: string }).nfcTagUidHash;
+
+  it("commits an HMAC of the UID: one spelling, key-dependent, and the UID never in the payload", () => {
+    const w = buildNfcBindWrite("art_1", UID, KEY);
+    expect(hashOf("04:A1:B2:C3:D4:E5:F6")).toBe(hashOf(UID));
+    expect(hashOf(UID, "j".repeat(32))).not.toBe(hashOf(UID));
+    expect(hashOf(UID)).not.toBe(keccak256(toBytes(`artwall:nfc:v1:${UID}`))); // not the guessable unkeyed hash
+    expect(JSON.stringify(w).toLowerCase()).not.toContain(UID);
+    expect(prepareCall(w.kind, w.payload, A)).toMatchObject({ address: A.artworkRegistry, functionName: "bindNfcTag" });
+  });
+  it("refuses to hash without a real key", () => {
+    expect(() => buildNfcBindWrite("art_1", UID, "")).toThrow(/CHAIN_NFC_HASH_KEY/);
+    expect(() => buildNfcBindWrite("art_1", UID, "short")).toThrow(/CHAIN_NFC_HASH_KEY/);
+  });
+  it("keys each artwork+tag pair separately, so a second tag is not merged into the first", () => {
+    const first = buildNfcBindWrite("art_1", UID, KEY);
+    expect(first.idempotencyKey).toBe(`nfc:${tokenIdFor("art_1")}:${hashOf(UID)}`);
+    expect(buildNfcBindWrite("art_1", "04ffffffffffff", KEY).idempotencyKey).not.toBe(first.idempotencyKey);
+  });
+  it("reads TagAlreadySet as done only when the chain holds this same hash", () => {
+    const call = prepareCall("nfc_bind", buildNfcBindWrite("art_1", UID, KEY).payload, A);
+    const reverted = (existing: string) => ({ cause: { data: { errorName: "TagAlreadySet", args: [1n, existing] } } });
+    expect(call.appliedByRevert?.(reverted(hashOf(UID).toUpperCase().replace("0X", "0x")))).toBe(true);
+    expect(call.appliedByRevert?.(reverted(hashOf("04ffffffffffff")))).toBe(false);
+    expect(call.appliedByRevert?.(new Error("rpc down"))).toBe(false);
+  });
+  it("registers under the same key a sale uses, so only one registration is ever queued", () => {
+    const sale = buildSaleChainWrites(ITEM, 400)[0];
+    expect(buildRegisterWrite(ITEM.artworkId, ITEM.sellerId, ITEM.title, 400)).toEqual(sale);
   });
 });
 

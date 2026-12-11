@@ -14,6 +14,7 @@ import {
   TagRowControls,
 } from "@/components/dashboard/tag-actions";
 import { getArtTags } from "@/features/art-tags/actions";
+import { chainOutboxEnabled } from "@/features/blockchain/sale-chain-enqueue";
 
 export default async function TagsPage() {
   // Same source of truth as the COA PDF and the uptime check.
@@ -24,6 +25,7 @@ export default async function TagsPage() {
     getStudioArtistProfile(),
   ]);
   const artworks = works.map((a) => ({ id: a.id, title: a.title }));
+  const chain = chainOutboxEnabled();
 
   return (
     <div className="flex flex-col gap-8">
@@ -44,7 +46,7 @@ export default async function TagsPage() {
           .
         </p>
       )}
-      <CreateTagForm artworks={artworks} />
+      <CreateTagForm artworks={artworks} onChain={chain} />
       {tags.length === 0 ? (
         <div className="studio-card">
           <StudioEmptyState
@@ -102,6 +104,7 @@ export default async function TagsPage() {
                 artworkId={tag.artworkId}
                 artworkIsPublic={tag.artworkIsPublic}
                 artworks={artworks}
+                onChain={chain && tag.tagType === "nfc"}
               />
             </div>
           ))}
