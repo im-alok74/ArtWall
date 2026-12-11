@@ -27,6 +27,7 @@ export type ChainEventName =
   | "StatusUpdated"
   | "RoyaltyUpdated"
   | "NfcTagBound"
+  | "NfcTagReplaced"
   | "SettlementRecorded"
   | "ExhibitionScheduled"
   | "ExhibitionStatusChanged";
@@ -130,6 +131,7 @@ export interface IndexerOptions {
 }
 
 const STATUS = ["Active", "Frozen", "Retired"] as const;
+const NFC_REPLACE_REASON: Record<number, string> = { 1: "damaged", 2: "lost", 3: "tampered", 4: "other" };
 const EXHIBITION_STATUS = ["None", "Scheduled", "Active", "Ended", "Cancelled"] as const;
 const EXHIBITION_LABEL: Record<string, string> = {
   Scheduled: "Exhibition scheduled on-chain",
@@ -170,6 +172,15 @@ export function toProvenance(e: ChainEvent, artworkId: string, id: string): Prov
       };
     case "NfcTagBound":
       return { ...base, event_type: "bound", label: "NFC tag bound on-chain", metadata: { ...meta, nfcTagUidHash: e.args.nfcTagUidHash } };
+    case "NfcTagReplaced": {
+      const reason = NFC_REPLACE_REASON[Number(e.args.reason)] ?? `reason ${e.args.reason}`;
+      return {
+        ...base,
+        event_type: "bound",
+        label: `NFC tag replaced on-chain (${reason})`,
+        metadata: { ...meta, oldHash: e.args.oldHash, newHash: e.args.newHash, reason },
+      };
+    }
     case "ExhibitionScheduled":
       return {
         ...base,

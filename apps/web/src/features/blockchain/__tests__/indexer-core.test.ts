@@ -57,6 +57,11 @@ describe("toProvenance", () => {
     const r = toProvenance(ev("RoyaltyUpdated", "1", 5, 0, { receiver: "0xr", bps: "750" }), "a", "p");
     expect(r).toMatchObject({ event_type: "royalty_updated", label: "Royalty set to 7.5% on-chain", metadata: { bps: "750", receiver: "0xr" } });
     expect(toProvenance(ev("NfcTagBound", "1", 5, 0, { nfcTagUidHash: "0xh" }), "a", "p")).toMatchObject({ event_type: "bound", metadata: { nfcTagUidHash: "0xh" } });
+    expect(toProvenance(ev("NfcTagReplaced", "1", 5, 0, { oldHash: "0xo", newHash: "0xn", reason: "1" }), "a", "p")).toMatchObject({
+      event_type: "bound",
+      label: "NFC tag replaced on-chain (damaged)",
+      metadata: { oldHash: "0xo", newHash: "0xn", reason: "damaged" },
+    });
     const sched = toProvenance({ ...ev("ExhibitionScheduled", "1", 5, 0, { slotId: "9", startAt: "10", endAt: "20" }), exhibitionId: "77" }, "a", "p");
     expect(sched).toMatchObject({ event_type: "exhibited", label: "Exhibition scheduled on-chain", metadata: { exhibitionId: "77", slotId: "9" } });
     const ended = toProvenance({ ...ev("ExhibitionStatusChanged", "", 5, 0, { status: "3" }), exhibitionId: "77" }, "a", "p");

@@ -226,7 +226,8 @@ problem: read `last_error`.
 
 `/api/cron/chain-indexer` (every 5 minutes) reads confirmed logs and writes
 `provenance_events` rows: from the registry `registered`, `transferred`,
-`metadata_updated`, `status_changed`, `royalty_updated` and `bound` (NFC); from the
+`metadata_updated`, `status_changed`, `royalty_updated` and `bound` (an NFC bind, or a
+replacement with its reason); from the
 distributor `settled`; from the ExhibitionManager (when `EXHIBITION_MANAGER_ADDRESS` is set)
 `exhibited` for scheduled, started, ended and cancelled. It reads only blocks 3 deep, keeps
 its place in `chain_index_cursor`, and re-reading a block inserts nothing (unique on
