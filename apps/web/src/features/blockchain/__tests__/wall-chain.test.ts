@@ -162,8 +162,8 @@ describe("end and service writes", () => {
 describe("wall kinds need their contracts", () => {
   it("are not claimable until both wall addresses are configured", () => {
     const base = { artworkRegistry: A.artworkRegistry, revenueDistributor: A.revenueDistributor };
-    expect(supportedKinds(base)).toEqual(["settlement", "artwork_register", "ownership_transfer"]);
-    expect(supportedKinds({ ...base, wallRegistry: A.wallRegistry })).toHaveLength(3);
+    expect(supportedKinds(base)).toEqual(["settlement", "artwork_register", "artwork_register_proof", "ownership_transfer"]);
+    expect(supportedKinds({ ...base, wallRegistry: A.wallRegistry })).toHaveLength(4);
     expect(supportedKinds(A)).toContain("exhibition_end");
     expect(() => prepareCall("slot_active", { slotId: "1", active: true }, base)).toThrow(/WALL_REGISTRY_ADDRESS/);
   });

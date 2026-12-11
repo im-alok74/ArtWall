@@ -4,6 +4,7 @@ import type { PoolClient } from "pg";
 
 import { enqueueChainWrite } from "@/features/blockchain/outbox-store";
 import { chainOutboxEnabled } from "@/features/blockchain/sale-chain-enqueue";
+import { committedRegisterWrite } from "@/features/blockchain/lazy-mint-register";
 import {
   buildEndWrite,
   buildGoLiveWrites,
@@ -62,7 +63,9 @@ export async function enqueueGoLiveChainWrites(client: PoolClient, bookingId: st
     nowS: Math.floor(Date.now() / 1000),
   });
   const query = runner(client);
-  for (const w of writes) await enqueueChainWrite(query, w);
+  // §14: an artwork the artist committed to registers with the committed values (and proof).
+  const committed = await committedRegisterWrite(query, r.artwork_id);
+  for (const w of writes) await enqueueChainWrite(query, w.kind === "artwork_register" && committed ? committed : w);
   return writes.length;
 }
 
