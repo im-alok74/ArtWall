@@ -85,6 +85,17 @@ describe("NFC bind -> chain outbox", () => {
     expect(await queued(artworkId)).toEqual([]);
   });
 
+  it("refuses an NFC bind, queuing nothing, while the outbox is on but the hash key is missing; QR still binds", async () => {
+    const artworkId = await setup();
+    vi.stubEnv("CHAIN_NFC_HASH_KEY", "");
+    const tag = await newTag({ tagType: "nfc", tagUid: hexUid() }); // provisioning, no artwork: allowed
+    expect(await bindTagToArtwork(tag, artworkId)).toMatchObject({ ok: false, error: expect.stringMatching(/can't be bound right now/) });
+    expect(await createTag({ tagType: "nfc", tagUid: hexUid(), artworkId })).toMatchObject({ ok: false, error: expect.stringMatching(/can't be bound right now/) });
+    expect(await q(`select artwork_id from art_tags where id = $1`, [tag])).toEqual([{ artwork_id: null }]);
+    expect((await createTag({ tagType: "qr", tagUid: tid("qr"), artworkId })).ok).toBe(true);
+    expect(await queued(artworkId)).toEqual([]);
+  });
+
   it("stores one spelling of the UID and rejects anything that is not 7 bytes", async () => {
     const artworkId = await setup();
     const uid = hexUid();

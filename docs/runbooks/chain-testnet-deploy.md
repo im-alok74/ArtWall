@@ -251,9 +251,10 @@ check them against step 1 once. After step 4:
 ### NFC tags
 
 Set `CHAIN_NFC_HASH_KEY` (32+ random characters, e.g. `openssl rand -hex 32`) wherever
-`CHAIN_OUTBOX_ENABLED=true`; without it (or with fewer than 32 characters) the server refuses to
-start (`src/instrumentation.ts`, "chain configuration: CHAIN_NFC_HASH_KEY ..."), so a deploy fails
-loudly instead of the first NFC bind failing for a user. Keep it with the other secrets and
+`CHAIN_OUTBOX_ENABLED=true`. Without it (or with fewer than 32 characters) the site still starts,
+but chain writes are off: the server logs it and alerts the admins once at startup
+("Chain writes are off: settings incomplete"), nothing new is queued, the chain-outbox cron returns
+`skipped: "chain writes disabled"`, and binding an NFC tag is refused with a message saying so. Keep it with the other secrets and
 do not rotate it: the chain holds HMACs made with it.
 
 Binding an NFC tag in Studio queues the artwork's registration (if not already queued) and an

@@ -3,12 +3,17 @@ import "server-only";
 import type { PoolClient } from "pg";
 
 import { enqueueChainWrite } from "@/features/blockchain/outbox-store";
+import { chainOutboxMisconfigured, NFC_BIND_DISABLED_MESSAGE } from "@/features/blockchain/startup-check";
+import { PreconditionError } from "@/features/physical-wall/actions/shared";
 import { buildNfcBindWrite, buildRegisterWrite, buildSaleChainWrites, buildTransferWrite, tokenIdFor, type SaleItem } from "@/features/blockchain/sale-chain";
 import { committedRegisterWrite } from "@/features/blockchain/lazy-mint-register";
 import { royaltyForRegistration } from "@/features/royalty/store";
 
-/** Off by default: nothing is queued (and chain_outbox, migration 0090, is not touched) until this is "true". */
-export const chainOutboxEnabled = () => process.env.CHAIN_OUTBOX_ENABLED === "true";
+/**
+ * Off by default: nothing is queued (and chain_outbox, migration 0090, is not touched) until
+ * CHAIN_OUTBOX_ENABLED is "true". Also off while a setting it needs is wrong (startup-check.ts).
+ */
+export const chainOutboxEnabled = () => process.env.CHAIN_OUTBOX_ENABLED === "true" && !chainOutboxMisconfigured(process.env);
 const defaultRoyaltyBps = () => Number(process.env.CHAIN_DEFAULT_ROYALTY_BPS ?? 400);
 
 /** Why a queued NFC bind cannot land as it is; the caller tells an admin after commit. */
@@ -22,6 +27,8 @@ export type NfcBindConflict =
  * or a chip moved from another artwork); the caller must tell an admin once the transaction has committed.
  */
 export async function enqueueNfcBindChainWrites(client: PoolClient, artworkId: string, tagUid: string): Promise<NfcBindConflict | null> {
+  // The chain was meant to record this bind but cannot: refuse it, so the tag and the chain never disagree.
+  if (chainOutboxMisconfigured(process.env)) throw new PreconditionError(NFC_BIND_DISABLED_MESSAGE);
   if (!chainOutboxEnabled()) return null;
   const { rows } = await client.query<{ userId: string; title: string }>(`select "userId", title from artworks where id = $1`, [artworkId]);
   if (!rows[0]) return null;

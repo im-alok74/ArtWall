@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ChainStartupError, assertChainStartup, chainStartupProblems } from "@/features/blockchain/startup-check";
+import { chainOutboxMisconfigured, chainStartupProblems, reportChainStartup } from "@/features/blockchain/startup-check";
 
 const KEY = "k".repeat(32);
 
@@ -22,24 +22,44 @@ describe("chainStartupProblems", () => {
   });
 });
 
-describe("assertChainStartup", () => {
-  it("throws so the server stops instead of failing a user's first bind", () => {
-    expect(() => assertChainStartup({ CHAIN_OUTBOX_ENABLED: "true" })).toThrow(ChainStartupError);
-    expect(() => assertChainStartup({ CHAIN_OUTBOX_ENABLED: "true", CHAIN_NFC_HASH_KEY: KEY })).not.toThrow();
+describe("reportChainStartup", () => {
+  it("alerts once per problem and never throws, so the site keeps running", async () => {
+    const alerts: string[] = [];
+    const quiet = console.error;
+    console.error = () => {};
+    try {
+      expect(await reportChainStartup({ CHAIN_OUTBOX_ENABLED: "true" }, async (key) => void alerts.push(key))).toHaveLength(1);
+      expect(alerts).toEqual([expect.stringMatching(/^chain-config\.startup:CHAIN_NFC_HASH_KEY is not set/)]);
+      // A failing alert is swallowed too.
+      await expect(reportChainStartup({ CHAIN_OUTBOX_ENABLED: "true" }, async () => { throw new Error("db down"); })).resolves.toHaveLength(1);
+      expect(await reportChainStartup({ CHAIN_OUTBOX_ENABLED: "true", CHAIN_NFC_HASH_KEY: KEY }, async (key) => void alerts.push(key))).toEqual([]);
+      expect(alerts).toHaveLength(1);
+    } finally {
+      console.error = quiet;
+    }
+  });
+
+  it("treats the outbox as off while a setting is wrong", () => {
+    expect(chainOutboxMisconfigured({ CHAIN_OUTBOX_ENABLED: "true" })).toBe(true);
+    expect(chainOutboxMisconfigured({ CHAIN_OUTBOX_ENABLED: "true", CHAIN_NFC_HASH_KEY: KEY })).toBe(false);
+    expect(chainOutboxMisconfigured({})).toBe(false);
   });
 });
 
 describe("instrumentation", () => {
-  it("runs the check on the node runtime only", async () => {
+  it("starts with the outbox on and no key: no throw", async () => {
     const { register } = await import("@/instrumentation");
     const env = process.env;
+    const quiet = console.error;
+    console.error = () => {};
     try {
       process.env = { ...env, NEXT_RUNTIME: "edge", CHAIN_OUTBOX_ENABLED: "true", CHAIN_NFC_HASH_KEY: "" };
       await expect(register()).resolves.toBeUndefined();
-      process.env = { ...env, NEXT_RUNTIME: "nodejs", CHAIN_OUTBOX_ENABLED: "true", CHAIN_NFC_HASH_KEY: "" };
-      await expect(register()).rejects.toThrow(ChainStartupError);
+      process.env = { ...env, NEXT_RUNTIME: "nodejs", CHAIN_OUTBOX_ENABLED: "true", CHAIN_NFC_HASH_KEY: "", ADMIN_EMAILS: "" };
+      await expect(register()).resolves.toBeUndefined();
     } finally {
       process.env = env;
+      console.error = quiet;
     }
   });
 });
