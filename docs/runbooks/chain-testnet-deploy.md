@@ -237,7 +237,9 @@ It also reads the control events of every configured contract (registry, distrib
 wall registry, exhibition manager, merkle verifier and, with
 `NEXT_PUBLIC_NFT_CONTRACT_ADDRESS`, the COA): role granted, revoked or re-parented, paused,
 unpaused, upgrade scheduled, cancelled or done, daily write cap, contract wiring, max sale
-value and COA mint cap. They go to `chain_security_events` and raise one admin alert per run
+value, COA mint cap, a wall slot's owner or revenue share, and any Merkle root posted on
+MerkleVerifier or committed on the COA that the app's own `merkle_roots` does not hold (someone
+else has the anchor key). They go to `chain_security_events` and raise one admin alert per run
 that lists them. The first run after a deploy alerts about the deploy's own role grants:
 check them against step 1 once. After step 4:
 

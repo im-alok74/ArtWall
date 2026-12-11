@@ -1,8 +1,8 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { actAs } from "@/test/db-setup";
 import { makeArtwork, makeProfile, makeUser, purgeTestData, q, tid } from "@/test/fixtures";
-import { createEdition, createMintCommitment, issueCertificate } from "@/features/coa/actions";
+import { createEdition, createMintCommitment, issueCertificate, requestOnChainRegistration } from "@/features/coa/actions";
 import { buildMerkleTree, verifyMerkleProof } from "@/features/coa/merkle";
 import { computeLazyMintLeaf, ZERO_BYTES32 } from "@/features/coa/hash";
 import { committedRegisterWrite, resolveRegisterProof } from "@/features/blockchain/lazy-mint-register";
@@ -146,5 +146,34 @@ describe("lazy mint registration (§14)", () => {
 
     const uncommitted = await makeArtwork(artist.id);
     expect(await committedRegisterWrite(query, uncommitted, { MERKLE_VERIFIER_ADDRESS: "" })).toBeNull();
+  });
+
+  it("the artist's own request registers the work on chain (lazy-mint trigger), once", async () => {
+    const artist = await makeUser();
+    await makeProfile(artist.id, { wallet: WALLET });
+    actAs(artist);
+    const art = await makeArtwork(artist.id);
+    const cert = await issueCertificate(art);
+    if (!cert.ok) throw new Error(cert.error);
+    const key = `artwork:${tokenIdFor(art)}`;
+    try {
+      vi.stubEnv("CHAIN_OUTBOX_ENABLED", "false");
+      expect(await requestOnChainRegistration(art)).toEqual({ ok: true, data: { status: "chain-off" } });
+      vi.stubEnv("CHAIN_OUTBOX_ENABLED", "true");
+      vi.stubEnv("CHAIN_NFC_HASH_KEY", "k".repeat(32));
+      vi.stubEnv("MERKLE_VERIFIER_ADDRESS", "");
+      expect(await requestOnChainRegistration(art)).toEqual({ ok: true, data: { status: "queued" } });
+      const rows = await q<{ kind: string; payload: { owner: string } }>(`select kind, payload from chain_outbox where idempotency_key = $1`, [key]);
+      expect(rows).toHaveLength(1);
+      expect(rows[0].kind).toBe("artwork_register");
+      expect(rows[0].payload.owner.toLowerCase()).toBe(WALLET);
+      expect(await requestOnChainRegistration(art)).toEqual({ ok: true, data: { status: "already-queued" } });
+      // Someone else's work: not found.
+      actAs(await makeUser());
+      expect(await requestOnChainRegistration(art)).toMatchObject({ ok: false, error: "Artwork not found" });
+    } finally {
+      vi.unstubAllEnvs();
+      await q(`delete from chain_outbox where idempotency_key = $1`, [key]);
+    }
   });
 });

@@ -44,7 +44,25 @@ export function describeSecurityEvent(e: SecurityEvent): string {
       return `Max sale value set to ${a.maxSaleValue}: ${where}`;
     case "MintCapUpdated":
       return `COA mint cap set to ${a.capPerPeriod} per ${a.period}s: ${where}`;
+    case "SlotOwnerUpdated":
+      return `Wall slot ${a.slotId} owner changed from ${a.from} to ${a.to}: ${where}`;
+    case "SlotRevenueShareUpdated":
+      return `Wall slot ${a.slotId} revenue share set to ${a.revenueShareBps} bps: ${where}`;
+    case "RootPosted":
+      return `Merkle root ${a.root} for day ${a.dayIndex} (${a.leafCount} leaves) posted, and the app has no such root: ${where}`;
+    case "RootCommitted":
+      return `Merkle root ${a.root} committed on the COA, and the app has no such root: ${where}`;
   }
+}
+
+/**
+ * Which security events need a person. Everything does, except a RootPosted
+ * the app itself posted (its daily lazy-mint root, in merkle_roots): a root the
+ * app does not know means someone else holds the anchor key.
+ */
+export function alertableSecurityEvents(events: SecurityEvent[], knownRoots: ReadonlySet<string>): SecurityEvent[] {
+  const isRoot = (e: SecurityEvent) => e.name === "RootPosted" || e.name === "RootCommitted";
+  return events.filter((e) => !isRoot(e) || !knownRoots.has((e.args.root ?? "").toLowerCase()));
 }
 
 /**

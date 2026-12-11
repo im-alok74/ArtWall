@@ -21,6 +21,9 @@ import { computeMetadataHash, computeLazyMintLeaf, ZERO_BYTES32 } from "@/featur
 import { toBytes32 } from "@/features/coa/merkle";
 import { artworkRegisterKey, tokenIdFor } from "@/features/blockchain/sale-chain";
 import { royaltyForRegistration } from "@/features/royalty/store";
+import { committedRegisterWrite } from "@/features/blockchain/lazy-mint-register";
+import { enqueueChainWrite } from "@/features/blockchain/outbox-store";
+import { chainOutboxEnabled } from "@/features/blockchain/sale-chain-enqueue";
 import { getSql } from "@/lib/db";
 import { archiveCertificatePdf } from "@/features/coa/pdf-service";
 import { getActiveCommissionPolicy } from "@/features/policy/commission";
@@ -508,6 +511,46 @@ export async function createMintCommitment(artworkId: string): Promise<Result<{ 
     expireCatalog();
     revalidatePath("/studio/certificates");
     return { id: commitmentId, leafHash };
+  });
+}
+
+/**
+ * §14 lazy-mint trigger "artist request": the artist asks for the work to be
+ * registered on chain now instead of waiting for a sale, an NFC bind or an
+ * exhibition. Makes the commitment if there is none (same checks as
+ * createMintCommitment) and queues its registration: with MerkleVerifier the
+ * proof write waits until the day's root is anchored. Asking twice queues
+ * nothing new (the outbox key is the token id).
+ */
+export async function requestOnChainRegistration(
+  artworkId: string
+): Promise<Result<{ status: "queued" | "already-queued" | "chain-off" }>> {
+  return attempt("requestOnChainRegistration", async () => {
+    const artId = parseInput(id, artworkId);
+    const sqlTag = getSql();
+    const query = (text: string, params: unknown[]) => sqlTag.query(text, params) as Promise<unknown[]>;
+    const userId = await getUserId();
+    const [owned] = await db.select({ id: artworks.id }).from(artworks).where(and(eq(artworks.id, artId), eq(artworks.userId, userId)));
+    if (!owned) throw new PreconditionError("Artwork not found");
+    const queued = (await query(`select 1 from chain_outbox where idempotency_key = $1`, [artworkRegisterKey(artId)])) as unknown[];
+    if (queued.length > 0) return { status: "already-queued" as const };
+    if (!chainOutboxEnabled()) return { status: "chain-off" as const };
+
+    const created = await createMintCommitment(artId);
+    if (!created.ok) throw new PreconditionError(created.error);
+    const write = await committedRegisterWrite(query, artId);
+    if (!write) throw new PreconditionError("This work's commitment is missing its wallet or certificate details.");
+    await enqueueChainWrite(query, write);
+    await db.insert(provenanceEvents).values({
+      id: newId("prov"),
+      artworkId: artId,
+      eventType: "minted",
+      actorId: userId,
+      label: "On-chain registration requested by the artist",
+      metadata: { mintCommitmentId: created.data.id },
+    });
+    revalidatePath("/studio/certificates");
+    return { status: "queued" as const };
   });
 }
 

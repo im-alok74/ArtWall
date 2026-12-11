@@ -33,6 +33,14 @@ export function pgIndexerStore(cursorName: string = CURSOR): IndexerStore {
       for (const r of rows) out.set(r.idempotency_key.slice("artwork:".length), r.artwork_id);
       return out;
     },
+    // The roots this app anchored itself (lowercase), so a RootPosted from anyone else stands out.
+    async knownRoots(roots: string[]) {
+      if (!roots.length) return new Set<string>();
+      const rows = (await sql.query(`select lower(root_hash) as root from merkle_roots where lower(root_hash) = any($1::text[])`, [
+        roots.map((r) => r.toLowerCase()),
+      ])) as { root: string }[];
+      return new Set(rows.map((r) => r.root));
+    },
     // The app scheduled each exhibition through the outbox with the token in its payload.
     async resolveExhibitions(exhibitionIds) {
       const out = new Map<string, string>();

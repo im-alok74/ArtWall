@@ -70,6 +70,10 @@ export const SECURITY_EVENTS = [
   "AllowedCoaUpdated",
   "MaxSaleValueUpdated",
   "MintCapUpdated",
+  "SlotOwnerUpdated",
+  "SlotRevenueShareUpdated",
+  "RootPosted",
+  "RootCommitted",
 ] as const;
 export type SecurityEventName = (typeof SECURITY_EVENTS)[number];
 
@@ -112,6 +116,8 @@ export interface IndexerStore {
   resolveArtworks(tokenIds: string[]): Promise<Map<string, string>>;
   /** exhibition id (decimal) -> artwork token id (decimal), for exhibitions this app scheduled. */
   resolveExhibitions?(exhibitionIds: string[]): Promise<Map<string, string>>;
+  /** Of these Merkle roots, the ones this app posted itself (lowercase). */
+  knownRoots?(roots: string[]): Promise<Set<string>>;
   /**
    * Insert the rows and the security rows (idempotently) and set the cursor to `cursor`,
    * atomically. Returns provenance rows actually inserted.

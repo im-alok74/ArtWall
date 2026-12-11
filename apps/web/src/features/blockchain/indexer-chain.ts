@@ -45,6 +45,10 @@ const securityAbi = parseAbi([
   "event AllowedCoaUpdated(address indexed coa)",
   "event MaxSaleValueUpdated(uint256 maxSaleValue)",
   "event MintCapUpdated(uint256 period, uint256 capPerPeriod)",
+  "event SlotOwnerUpdated(uint256 indexed slotId, address indexed from, address indexed to)",
+  "event SlotRevenueShareUpdated(uint256 indexed slotId, uint16 revenueShareBps)",
+  "event RootPosted(bytes32 indexed root, uint64 indexed dayIndex, uint32 leafCount)",
+  "event RootCommitted(bytes32 indexed root)",
 ]);
 
 export interface IndexerAddresses {
