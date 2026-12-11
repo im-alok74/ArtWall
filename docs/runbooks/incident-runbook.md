@@ -33,7 +33,7 @@ in-repo dependency, configure outside this codebase) at:
 |---|---|---|
 | Home | `/` | 200 |
 | Marketplace | `/discover` | 200 |
-| Verify | `/verify/[hash]` (any known hash, or `/verify` if it 200s standalone) | 200 |
+| Verify | `/verify/uptime-probe` (there is no bare `/verify` page) | 200 or 404 |
 | Razorpay webhook | `GET /api/physical-wall/razorpay/webhook` | 200 `{"status":"ok"}` |
 
 The webhook route is POST-only and signature-gated, so it had no GET surface
