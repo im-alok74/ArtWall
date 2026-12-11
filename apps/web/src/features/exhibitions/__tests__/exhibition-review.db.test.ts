@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 
 import { actAs } from "@/test/db-setup";
-import { grantTestAdminRole, makeArtwork, makeUser, makeVenue, purgeTestData, q, tid } from "@/test/fixtures";
+import { grantTestAdminRole, makeArtwork, makeUser, makeVenue, purgeTestData, q, RUN, tid } from "@/test/fixtures";
 import { addArtworkToExhibition, createExhibition } from "@/features/exhibitions/actions";
 import {
   advanceExhibitionForm,
@@ -12,7 +12,19 @@ import {
 } from "@/features/exhibitions/review";
 import type { Result } from "@/features/physical-wall/action-state";
 
-afterAll(purgeTestData);
+// makeSlot builds a WallOS hierarchy under a betest_ venue; purgeTestData
+// deletes venues but not the buildings/floors/rooms/walls/slots under them
+// (every FK there is on delete restrict), so remove those first.
+afterAll(async () => {
+  const like = `betest\\_${RUN}\\_%`;
+  await q(`update exhibitions set wall_slot_id = null where wall_slot_id like $1 and kind = 'physical'`, [like]);
+  await q(`delete from slots where id like $1`, [like]);
+  await q(`delete from walls where id like $1`, [like]);
+  await q(`delete from rooms_zones where id like $1`, [like]);
+  await q(`delete from floors where id like $1`, [like]);
+  await q(`delete from buildings where id like $1`, [like]);
+  await purgeTestData();
+});
 
 function data<T>(r: Result<T>): T {
   if (!r.ok) throw new Error(`expected ok, got: ${r.error}`);
