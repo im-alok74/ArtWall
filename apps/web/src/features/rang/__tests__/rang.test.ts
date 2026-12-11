@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatRang, rangToPaise, withdrawSchema } from "@/features/rang/rang";
+import { formatRang, payoutStatusLabel, rangToPaise, withdrawSchema } from "@/features/rang/rang";
 
 describe("Rang amounts (1 Rang = ₹1, kept in paise)", () => {
   it("formats paise as Rang with two decimals and Indian grouping", () => {
@@ -19,5 +19,14 @@ describe("Rang amounts (1 Rang = ₹1, kept in paise)", () => {
     expect(withdrawSchema.safeParse({ amountPaise: 99 }).success).toBe(false);
     expect(withdrawSchema.safeParse({ amountPaise: 100 }).success).toBe(true);
     expect(withdrawSchema.safeParse({ amountPaise: 100.5 }).success).toBe(false);
+  });
+});
+
+describe("payoutStatusLabel", () => {
+  it("tells Rang credits apart from bank payments", () => {
+    expect(payoutStatusLabel("paid", "rang", null)).toBe("Credited as Rang");
+    expect(payoutStatusLabel("paid", "bank", "UTR1")).toBe("Paid by bank · UTR1");
+    expect(payoutStatusLabel("paid", null, "UTR2")).toBe("Paid by bank · UTR2");
+    expect(payoutStatusLabel("owed", null, null)).toBe("Owed");
   });
 });

@@ -38,3 +38,12 @@ const id = z.string().trim().min(1).max(64);
 export const withdrawSchema = z.object({ amountPaise: z.number().int().min(PAISE_PER_RANG, "The smallest withdrawal is 1 Rang.") });
 export const payWithdrawalSchema = z.object({ withdrawalId: id, utr: z.string().trim().min(6, "Enter the bank reference (UTR).").max(64) });
 export const rejectWithdrawalSchema = z.object({ withdrawalId: id, note: z.string().trim().min(5, "Say why, in a few words.").max(500) });
+
+/** How Finance's payouts list describes a payout's state. */
+export function payoutStatusLabel(status: string, settledVia: string | null, utr: string | null): string {
+  if (status === "paid" && settledVia === "rang") return "Credited as Rang";
+  if (status === "paid") return utr ? `Paid by bank · ${utr}` : "Paid by bank";
+  if (status === "owed") return "Owed";
+  if (status === "held") return "Held";
+  return status;
+}

@@ -9,7 +9,9 @@ import { payRangWithdrawal, rejectRangWithdrawal, requestRangWithdrawal } from "
 import { addToCart } from "@/features/orders/actions/cart";
 import { placeCheckout } from "@/features/orders/actions/checkout";
 import { declineOrder } from "@/features/orders/actions/orders";
-import { processOpenOrderRefunds } from "@/features/orders/refunds";
+import { processOpenOrderRefunds, processOrderRefund } from "@/features/orders/refunds";
+import { markPayoutPaid } from "@/features/orders/actions/orders";
+import { getAdminOverview } from "@/features/orders/data";
 import { walletFor } from "@/features/rang/data";
 
 /** 0115 against a real database: earnings arrive as Rang (1 Rang = ₹1) and can be withdrawn to a bank. */
@@ -68,6 +70,19 @@ describe("Rang wallet (0115)", () => {
       const { artist, payoutId } = await soldAndReleased();
       expect(await q(`select status, settled_via from payouts where id = $1`, [payoutId])).toEqual([{ status: "owed", settled_via: null }]);
       expect((await walletFor(artist.id)).balancePaise).toBe(0);
+
+      // Finance pays it by bank; the list tells it apart from one credited as Rang.
+      await q(`update marketplace_settings set rang_payouts = true where id = 1`);
+      const rang = await soldAndReleased();
+      await q(`update "user" set identity_verified = true where id = $1`, [artist.id]);
+      const finance = await makeUser("admin");
+      await grantTestAdminRole(finance.id, "finance_admin");
+      actAs(finance);
+      expect((await markPayoutPaid({ payoutId, utr: "UTR445566" })).ok).toBe(true);
+      expect(await q(`select settled_via from payouts where id = $1`, [payoutId])).toEqual([{ settled_via: "bank" }]);
+      const { payouts } = await getAdminOverview();
+      expect(payouts.find((p) => p.id === payoutId)?.statusLabel).toBe("Paid by bank · UTR445566");
+      expect(payouts.find((p) => p.id === rang.payoutId)?.statusLabel).toBe("Credited as Rang");
     } finally {
       await q(`update marketplace_settings set rang_payouts = true where id = 1`);
     }
@@ -85,6 +100,10 @@ describe("Rang wallet (0115)", () => {
     if (!first.ok) throw new Error(first.error);
     expect((await walletFor(artist.id)).balancePaise).toBe(owedPaise - 50_000); // reserved at once
     expect(await requestRangWithdrawal({ amountPaise: 100 })).toMatchObject({ ok: false, error: expect.stringContaining("already have a withdrawal") });
+    // Two requests at the same moment make exactly one withdrawal (database lock, not just a read).
+    const raced = await Promise.all([requestRangWithdrawal({ amountPaise: 100 }), requestRangWithdrawal({ amountPaise: 100 })]);
+    expect(raced.every((r) => !r.ok && r.error.includes("already have a withdrawal"))).toBe(true);
+    expect(await q(`select 1 from rang_withdrawals where user_id = $1 and status = 'requested'`, [artist.id])).toHaveLength(1);
 
     // Only a Finance Admin decides it.
     expect((await payRangWithdrawal({ withdrawalId: first.data.id, utr: "UTR998877" })).ok).toBe(false);
@@ -107,6 +126,16 @@ describe("Rang wallet (0115)", () => {
     expect(w.entries.map((e) => e.kind).sort()).toEqual(["earning", "withdrawal", "withdrawal", "withdrawal_reversed"]);
     expect(await ledgerNet(`rang:withdrawal:${second.data.id}:%`)).toBe(0);
     expect(await q(`select 1 from pw_audit_log where action = 'rang.withdrawal_paid' and subject_id = $1`, [second.data.id])).toHaveLength(1);
+  });
+
+  it("two withdrawal requests at once, with none open, make exactly one", async () => {
+    const { artist } = await soldAndReleased();
+    await q(`update "user" set identity_verified = true where id = $1`, [artist.id]);
+    actAs(artist);
+    const both = await Promise.all([requestRangWithdrawal({ amountPaise: 1_000 }), requestRangWithdrawal({ amountPaise: 2_000 })]);
+    expect(both.filter((r) => r.ok)).toHaveLength(1);
+    expect(both.filter((r) => !r.ok && r.error.includes("already have a withdrawal"))).toHaveLength(1);
+    expect(await q(`select 1 from rang_withdrawals where user_id = $1`, [artist.id])).toHaveLength(1);
   });
 
   it("an earner pays a whole order with Rang; a short wallet is refused before any order; a refund goes back to the wallet", async () => {
@@ -136,6 +165,10 @@ describe("Rang wallet (0115)", () => {
     ]);
     expect(await q(`select status from artworks where id = $1`, [small])).toEqual([{ status: "sold" }]);
     expect(await ledgerNet(`rang:order:${paid.data.orderId}:%`)).toBe(0);
+    // What was paid (the Rang payment) equals the order total, and the Rang spent is exactly that.
+    expect(await q(`select direction, amount_paise::int as amount_paise from rang_entries where source_ref = $1`, [`spend:${paid.data.orderId}`])).toEqual([
+      { direction: "debit", amount_paise: total },
+    ]);
 
     // The artist declines: the refund goes back to the buyer's Rang wallet, not to Razorpay.
     const [so] = await q<{ id: string }>(`select id from seller_orders where order_id = $1`, [paid.data.orderId]);
@@ -143,6 +176,13 @@ describe("Rang wallet (0115)", () => {
     expect((await declineOrder({ sellerOrderId: so.id, reason: "frame cracked" })).ok).toBe(true);
     await processOpenOrderRefunds();
     expect((await walletFor(earner.id)).balancePaise).toBe(owedPaise);
+    // Exactly once: running the refund again changes nothing.
+    const [refund] = await q<{ id: string }>(`select id from order_refunds where seller_order_id = $1`, [so.id]);
+    await q(`update order_refunds set status = 'failed' where id = $1`, [refund.id]); // as if the first run's mark had been lost
+    await processOrderRefund(refund.id);
+    await processOpenOrderRefunds();
+    expect((await walletFor(earner.id)).balancePaise).toBe(owedPaise);
+    expect(await q(`select 1 from rang_entries where source_ref = $1`, [`spend_refunded:${refund.id}`])).toHaveLength(1);
     expect(await q(`select status from order_refunds where seller_order_id = $1`, [so.id])).toEqual([{ status: "processed" }]);
     expect(await q(`select status from seller_orders where id = $1`, [so.id])).toEqual([{ status: "refunded" }]);
   });

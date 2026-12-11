@@ -162,7 +162,7 @@ export async function settleRangPayment(orderId: string, buyerId: string): Promi
     if (!o || o.buyer_id !== buyerId) throw new PreconditionError("We couldn't find that order.");
     if (o.status !== "pending_payment") throw new PreconditionError(`That order is ${o.status}.`);
     input.amountPaise = Number(o.total_paise);
-    await moveRang(client, buyerId, -input.amountPaise, "spend", `order:${orderId}`, `Paid for order ${o.order_number}`);
+    await moveRang(client, buyerId, -input.amountPaise, "spend", `spend:${orderId}`, `Paid for order ${o.order_number}`);
     await ledgerRangSpent(client, orderId, input.amountPaise);
     const r = await settleInTransaction(client, input);
     if (r.result !== "settled") {

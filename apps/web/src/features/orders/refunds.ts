@@ -139,7 +139,7 @@ export async function processOrderRefund(refundId: string): Promise<OrderRefundO
       await inTransaction(async (client) => {
         const o = await client.query<{ buyer_id: string; order_number: string }>(`select buyer_id, order_number from orders where id = $1`, [row.order_id]);
         const amount = Number(row.amount_paise);
-        if (await moveRang(client, o.rows[0].buyer_id, amount, "spend_refunded", `refund:${refundId}`, `Refund for order ${o.rows[0].order_number}`)) {
+        if (await moveRang(client, o.rows[0].buyer_id, amount, "spend_refunded", `spend_refunded:${refundId}`, `Refund for order ${o.rows[0].order_number}`)) {
           await ledgerRangRefunded(client, refundId, amount);
         }
       });

@@ -65,6 +65,8 @@ create table if not exists rang_withdrawals (
   constraint rang_withdrawals_rejected_note check (status <> 'rejected' or (note is not null and decided_at is not null))
 );
 create index if not exists rang_withdrawals_open_idx on rang_withdrawals (created_at) where status = 'requested';
+-- One open withdrawal per earner, enforced by the database (two requests at once make one).
+create unique index if not exists rang_withdrawals_one_open_per_user on rang_withdrawals (user_id) where status = 'requested';
 create index if not exists rang_withdrawals_user_idx on rang_withdrawals (user_id, created_at desc);
 
 alter table rang_accounts enable row level security;

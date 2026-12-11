@@ -10,6 +10,7 @@ import { ledgerWithdrawalPaid, moveRang } from "@/features/rang/store";
 
 const WALLET_PAGE = "/wallet";
 const FINANCE_PAGE = "/physical-wall/admin/console/finance-admin/rang-withdrawals";
+const ALREADY_WAITING = "You already have a withdrawal waiting. You can ask for another once it is paid.";
 
 /**
  * Ask to withdraw Rang to the bank. The amount leaves the balance at once (so it
@@ -26,9 +27,15 @@ export async function requestRangWithdrawal(raw: unknown): Promise<Result<{ id: 
       const idv = await client.query<{ identity_verified: boolean }>(`select identity_verified from "user" where id = $1`, [actor.id]);
       if (!idv.rows[0]?.identity_verified) throw new PreconditionError("Verify your identity first. Withdrawals go only to a verified person's bank account.");
       const open = await client.query(`select 1 from rang_withdrawals where user_id = $1 and status = 'requested'`, [actor.id]);
-      if ((open.rowCount ?? 0) > 0) throw new PreconditionError("You already have a withdrawal waiting. You can ask for another once it is paid.");
+      if ((open.rowCount ?? 0) > 0) throw new PreconditionError(ALREADY_WAITING);
       await client.query(`insert into rang_accounts (user_id) values ($1) on conflict (user_id) do nothing`, [actor.id]);
-      await client.query(`insert into rang_withdrawals (id, user_id, amount_paise) values ($1, $2, $3)`, [id, actor.id, input.amountPaise]);
+      // The unique index on open requests settles a race between two simultaneous requests.
+      const ins = await client.query(
+        `insert into rang_withdrawals (id, user_id, amount_paise) values ($1, $2, $3)
+         on conflict (user_id) where status = 'requested' do nothing`,
+        [id, actor.id, input.amountPaise]
+      );
+      if ((ins.rowCount ?? 0) === 0) throw new PreconditionError(ALREADY_WAITING);
       await moveRang(client, actor.id, -input.amountPaise, "withdrawal", `withdrawal:${id}`, "Withdrawal to bank requested");
       await recordAuditIn(client, { actor, action: "rang.withdrawal_requested", subjectType: "rang_withdrawal", subjectId: id, after: { amountPaise: input.amountPaise } });
     });
