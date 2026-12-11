@@ -8,17 +8,19 @@ import {
   RevokeCertificateButton,
 } from "@/components/dashboard/certificate-actions";
 import { chainName } from "@/features/blockchain/chains";
-import { getCertificates } from "@/features/coa/actions";
+import { getCertificates, getChainRegistrationStatus } from "@/features/coa/actions";
 import { getStudioArtistProfile } from "@/app/actions/artist-profile";
 import { WalletProviders } from "@/components/blockchain/wallet-providers";
 import { WalletLinkPanel } from "@/components/blockchain/wallet-link-panel";
 import { CertificateMintPanel } from "@/components/blockchain/certificate-mint-panel";
+import { RegisterOnChainButton } from "@/components/blockchain/register-on-chain-button";
 
 export default async function CertificatesPage() {
-  const [items, artworks, profile] = await Promise.all([
+  const [items, artworks, profile, registration] = await Promise.all([
     getCertificates(),
     getArtworks(),
     getStudioArtistProfile(),
+    getChainRegistrationStatus(),
   ]);
   const wallet = profile.walletAddress ?? null;
   const certifiedArtworkIds = new Set(
@@ -123,11 +125,18 @@ export default async function CertificatesPage() {
                         account is told to link above rather than shown a
                         button that can only 409. */}
                       {wallet ? (
-                        <CertificateMintPanel
-                          certificateId={item.id}
-                          initialStatus={item.status}
-                          showConnect={false}
-                        />
+                        <div className="flex flex-col gap-3">
+                          <CertificateMintPanel
+                            certificateId={item.id}
+                            initialStatus={item.status}
+                            showConnect={false}
+                          />
+                          {/* Or let ArtWall register it on chain (ArtWall pays the gas). */}
+                          <RegisterOnChainButton
+                            artworkId={item.artworkId}
+                            state={registration[item.artworkId] ?? null}
+                          />
+                        </div>
                       ) : (
                         <p className="text-studio-muted text-xs">
                           Link a wallet above to anchor this.

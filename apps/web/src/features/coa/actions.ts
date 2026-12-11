@@ -544,13 +544,33 @@ export async function requestOnChainRegistration(
     await db.insert(provenanceEvents).values({
       id: newId("prov"),
       artworkId: artId,
-      eventType: "minted",
+      // Rule 43: a request, not a mint. "minted" is written when the registration confirms on chain.
+      eventType: "registration_requested",
       actorId: userId,
       label: "On-chain registration requested by the artist",
       metadata: { mintCommitmentId: created.data.id },
     });
     revalidatePath("/studio/certificates");
     return { status: "queued" as const };
+  });
+}
+
+/**
+ * Where each of the signed-in artist's works stands in its on-chain registration:
+ * the status of its `artwork:<tokenId>` chain write (pending, submitted, confirmed, dead),
+ * keyed by artwork id. Works with nothing queued are left out.
+ */
+export async function getChainRegistrationStatus(): Promise<Record<string, string>> {
+  return readSafely("getChainRegistrationStatus", {}, async () => {
+    const userId = await getUserId();
+    const mine = await db.select({ id: artworks.id }).from(artworks).where(eq(artworks.userId, userId));
+    if (mine.length === 0) return {};
+    const byKey = new Map(mine.map((a) => [artworkRegisterKey(a.id), a.id]));
+    const rows = (await getSql().query(`select idempotency_key, status from chain_outbox where idempotency_key = any($1::text[])`, [[...byKey.keys()]])) as {
+      idempotency_key: string;
+      status: string;
+    }[];
+    return Object.fromEntries(rows.map((r) => [byKey.get(r.idempotency_key)!, r.status]));
   });
 }
 

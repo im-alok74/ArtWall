@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { actAs } from "@/test/db-setup";
 import { makeArtwork, makeProfile, makeUser, purgeTestData, q, tid } from "@/test/fixtures";
-import { createEdition, createMintCommitment, issueCertificate, requestOnChainRegistration } from "@/features/coa/actions";
+import { createEdition, createMintCommitment, getChainRegistrationStatus, issueCertificate, requestOnChainRegistration } from "@/features/coa/actions";
 import { buildMerkleTree, verifyMerkleProof } from "@/features/coa/merkle";
 import { computeLazyMintLeaf, ZERO_BYTES32 } from "@/features/coa/hash";
 import { committedRegisterWrite, resolveRegisterProof } from "@/features/blockchain/lazy-mint-register";
@@ -168,6 +168,23 @@ describe("lazy mint registration (§14)", () => {
       expect(rows[0].kind).toBe("artwork_register");
       expect(rows[0].payload.owner.toLowerCase()).toBe(WALLET);
       expect(await requestOnChainRegistration(art)).toEqual({ ok: true, data: { status: "already-queued" } });
+      // The certificate page shows the queued state.
+      expect((await getChainRegistrationStatus())[art]).toBe("pending");
+
+      // Rule 43: the request is recorded as a request; nothing says "minted" yet.
+      const events = async () =>
+        (await q<{ event_type: string }>(`select event_type from provenance_events where artwork_id = $1 order by created_at`, [art])).map((e) => e.event_type);
+      expect(await events()).toContain("registration_requested");
+      expect(await events()).not.toContain("minted");
+      // The chain confirms the registration: now, and only now, provenance says "minted" (once).
+      const [ob] = await q<{ id: string }>(`select id from chain_outbox where idempotency_key = $1`, [key]);
+      const store = pgOutboxStore();
+      await store.markSubmitted(ob.id, `0x${"cd".repeat(32)}`, new Date());
+      await store.markConfirmed(ob.id, new Date(), 456);
+      await store.markConfirmed(ob.id, new Date(), 456);
+      expect((await events()).filter((e) => e === "minted")).toHaveLength(1);
+      expect((await getChainRegistrationStatus())[art]).toBe("confirmed");
+
       // Someone else's work: not found.
       actAs(await makeUser());
       expect(await requestOnChainRegistration(art)).toMatchObject({ ok: false, error: "Artwork not found" });
