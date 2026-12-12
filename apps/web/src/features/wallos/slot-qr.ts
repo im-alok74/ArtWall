@@ -16,7 +16,7 @@ import {
   wallosSlots,
 } from "@/lib/db/schema";
 import { getTokenForSubject } from "@/features/physical-wall/data/tokens";
-import { mintQrToken } from "@/features/physical-wall/qr";
+import { mintQrToken, verifyQrToken } from "@/features/physical-wall/qr";
 import { getSql } from "@/lib/db";
 
 /**
@@ -31,9 +31,13 @@ export async function ensureSlotQrToken(slotId: string): Promise<string | null> 
   const [slot] = await db.select({ id: wallosSlots.id }).from(wallosSlots).where(eq(wallosSlots.id, slotId));
   if (!slot) return null;
   const existing = await getTokenForSubject("slot", slotId);
-  if (existing) return existing;
-  const token = mintQrToken();
+  if (existing && verifyQrToken(existing)) return existing;
   const sql = getSql();
+  // A token this server did not sign (seed data, or one signed with another
+  // QR key) never resolves at /q, so printing it would put a dead code on the
+  // wall. Retire it and issue a signed one.
+  if (existing) await sql`update pw_qr_tokens set revoked_at = now() where token = ${existing}`;
+  const token = mintQrToken();
   await sql`insert into pw_qr_tokens (token, subject_type, subject_id) values (${token}, 'slot', ${slotId})`;
   return token;
 }
