@@ -25,7 +25,7 @@ export default async function ChainWritesPage() {
       .where(or(inArray(chainOutbox.status, ["dead", "submitted"]), and(eq(chainOutbox.status, "pending"), gt(chainOutbox.attempts, 0))))
       .orderBy(desc(chainOutbox.updatedAt))
       .limit(100),
-    // Pending rows that wait (0100) on a write that is dead: they will never go until it is retried.
+    // Pending rows that wait (0106) on a write that is dead: they will never go until it is retried.
     db
       .select()
       .from(chainOutbox)

@@ -5,11 +5,11 @@ import { enqueueChainWrite, pgOutboxStore } from "@/features/blockchain/outbox-s
 import { tid } from "@/test/fixtures";
 
 /**
- * 0100 against a real database: a queued write waits, without spending an
+ * 0106 against a real database: a queued write waits, without spending an
  * attempt, until every row it depends on is confirmed; the kinds filter keeps
  * rows for unconfigured contracts in the queue.
  */
-describe("chain_outbox depends_on and kinds (0100)", () => {
+describe("chain_outbox depends_on and kinds (0106)", () => {
   const keys: string[] = [];
   const sql = getSql();
   const query = (text: string, params: unknown[]) => sql.query(text, params);

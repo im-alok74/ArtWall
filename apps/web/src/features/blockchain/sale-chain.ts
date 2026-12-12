@@ -51,7 +51,7 @@ export interface OutboxWrite {
   idempotencyKey: string;
   kind: OutboxKind;
   payload: unknown;
-  /** Idempotency keys of writes that must be confirmed first (0100). */
+  /** Idempotency keys of writes that must be confirmed first (0106). */
   dependsOn?: string[];
 }
 
@@ -99,7 +99,7 @@ export function buildNfcBindWrite(artworkId: string, tagUid: string, hashKey: st
   const tokenId = tokenIdFor(artworkId);
   const payload = { tokenId, nfcTagUidHash: nfcUidCommitment(tagUid, hashKey) };
   nfcBindPayload.parse(payload);
-  // bindNfcTag reverts UnknownArtwork until the register lands: wait for it (0100) instead of burning attempts.
+  // bindNfcTag reverts UnknownArtwork until the register lands: wait for it (0106) instead of burning attempts.
   return { idempotencyKey: `nfc:${tokenId}:${payload.nfcTagUidHash}`, kind: "nfc_bind", payload, dependsOn: [artworkRegisterKey(artworkId)] };
 }
 

@@ -1006,7 +1006,7 @@ export const chainOutbox = pgTable("chain_outbox", {
   idempotencyKey: text("idempotency_key").notNull().unique(),
   kind: text("kind").notNull(),
   payload: jsonb("payload").notNull(),
-  /** 0100: idempotency keys of rows that must be confirmed before this one is claimed. */
+  /** 0106: idempotency keys of rows that must be confirmed before this one is claimed. */
   dependsOn: text("depends_on").array(),
   status: text("status").notNull().default("pending"),
   attempts: integer("attempts").notNull().default(0),

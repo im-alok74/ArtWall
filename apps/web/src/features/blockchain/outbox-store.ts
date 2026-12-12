@@ -54,7 +54,7 @@ export function pgOutboxStore(): OutboxStore {
   return {
     // A claim goes stale after 10 minutes (worker died mid-flight) and is re-taken;
     // FOR UPDATE SKIP LOCKED keeps two overlapping runs on disjoint rows.
-    // 0100: a row with depends_on waits (spending no attempt) until every row it names is confirmed.
+    // 0106: a row with depends_on waits (spending no attempt) until every row it names is confirmed.
     async claimDue(now, limit, kinds) {
       const rows = (await sql.query(
         `update chain_outbox set claimed_at = $1::timestamptz, updated_at = now()

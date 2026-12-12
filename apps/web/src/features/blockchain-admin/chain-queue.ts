@@ -5,7 +5,7 @@ export interface QueueRow {
   status: string;
   attempts: number;
   submittedAt: Date | null;
-  /** A pending row one of whose prerequisites (depends_on, 0100) is dead: it will never go until that one is retried. */
+  /** A pending row one of whose prerequisites (depends_on, 0106) is dead: it will never go until that one is retried. */
   blockedByDead?: boolean;
 }
 

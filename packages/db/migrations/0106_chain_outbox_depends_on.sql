@@ -1,4 +1,4 @@
--- 0100: chain_outbox rows can wait for other rows (by idempotency key).
+-- 0106: chain_outbox rows can wait for other rows (by idempotency key).
 --
 -- Some chain writes only make sense after another one has landed: a sale's
 -- settlement after its artwork_register, an exhibition's schedule after the

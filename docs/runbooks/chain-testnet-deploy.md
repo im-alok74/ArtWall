@@ -140,7 +140,7 @@ royalty on chain differ from the commitment, the admins get an alert that lists 
 When the registration confirms, the commitment is marked `minted` with the transaction hash,
 so the artwork counts as on chain for trust and exhibitions (P3).
 
-Apply migration `0100_chain_outbox_depends_on.sql` as well: it lets a queued write wait for
+Apply migration `0106_chain_outbox_depends_on.sql` as well: it lets a queued write wait for
 the writes it needs (see "Dependent writes" below).
 
 ### Contract allowlist (§118)
