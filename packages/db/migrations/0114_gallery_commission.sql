@@ -116,3 +116,25 @@ begin
   end if;
 end
 $do$;
+
+-- 0097 froze an order line's price and split. The facilitator's part is part of
+-- that split now, so it is frozen with it (same function, three more columns).
+create or replace function order_items_freeze_money() returns trigger
+language plpgsql as $fn$
+begin
+  if new.unit_price_paise is distinct from old.unit_price_paise
+     or new.platform_fee_paise is distinct from old.platform_fee_paise
+     or new.curator_fee_paise is distinct from old.curator_fee_paise
+     or new.seller_net_paise is distinct from old.seller_net_paise
+     or new.facilitator_fee_paise is distinct from old.facilitator_fee_paise
+     or new.facilitator_user_id is distinct from old.facilitator_user_id
+     or new.consignment_id is distinct from old.consignment_id
+     or new.seller_id is distinct from old.seller_id
+     or new.order_id is distinct from old.order_id
+     or new.seller_order_id is distinct from old.seller_order_id then
+    raise exception 'order_items price and split are immutable'
+      using errcode = 'restrict_violation';
+  end if;
+  return new;
+end
+$fn$;

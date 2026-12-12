@@ -149,6 +149,10 @@ describe("consignments (§A15)", () => {
     expect(item.platform_fee_paise + item.facilitator_fee_paise + item.seller_net_paise).toBe(200_000);
     const [so] = await q<{ facilitator_fee_paise: number }>(`select facilitator_fee_paise from seller_orders where order_id = $1`, [o.orderId]);
     expect(so.facilitator_fee_paise).toBe(30_000);
+    // 0097's freeze covers the facilitator's part too: nobody rewrites who earns it or how much.
+    await expect(q(`update order_items set facilitator_fee_paise = 0, seller_net_paise = seller_net_paise + 30000 where order_id = $1`, [o.orderId])).rejects.toThrow(/immutable/);
+    await expect(q(`update order_items set facilitator_user_id = $2 where order_id = $1`, [o.orderId, curator.id])).rejects.toThrow(/immutable/);
+    await q(`update order_items set active = false where order_id = $1`, [o.orderId]); // releasing the line still works
   });
 
   it("the gallery buying a work it consigns is not its own facilitator", async () => {
