@@ -1027,7 +1027,7 @@ export const merkleRoots = pgTable("merkle_roots", {
   blockNumber: bigint("block_number", { mode: "number" }),
   leafCount: integer("leaf_count").notNull().default(0),
   status: text("status").notNull().default("pending"),
-  /** UTC day index (timestamp / 86400) the batch is anchored for; required for 'verifier' roots (0099). */
+  /** UTC day index (timestamp / 86400) the batch is anchored for; required for 'verifier' roots (0105). */
   dayIndex: bigint("day_index", { mode: "number" }),
   /** 'verifier' = MerkleVerifier.postRoot (Bible §14 lazy mint); 'coa' = legacy ArtwallCOA.commitRoot. */
   anchorTarget: text("anchor_target").notNull().default("coa"),
@@ -1048,7 +1048,7 @@ export const mintCommitments = pgTable("mint_commitments", {
   mintTxHash: text("mint_tx_hash"),
   /** Sibling path to merkle_roots.root_hash (0x bytes32[]), written by the merkle-root cron. */
   merkleProof: jsonb("merkle_proof").$type<string[]>(),
-  /** 1 = legacy leaf (off-chain verify only); 2 = ArtworkRegistry.lazyMintLeaf format (0099). */
+  /** 1 = legacy leaf (off-chain verify only); 2 = ArtworkRegistry.lazyMintLeaf format (0105). */
   leafVersion: smallint("leaf_version").notNull().default(1),
   /** bytes32 metadata commitment the v2 leaf was built with (0x hex). */
   metadataHash: text("metadata_hash"),

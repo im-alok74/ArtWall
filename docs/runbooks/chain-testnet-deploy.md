@@ -119,9 +119,9 @@ Then discard `DEPLOYER_PRIVATE_KEY`.
 | `MERKLE_VERIFIER_ADDRESS` | from `84532.json`; switches the daily lazy-mint root from `ArtwallCOA.commitRoot` to `MerkleVerifier.postRoot` |
 | `CHAIN_ANCHOR_KMS_KEY_ID` / `CHAIN_ANCHOR_PRIVATE_KEY` | the anchor key (`ANCHOR_ADDRESS`); KMS preferred, raw key refused on chain 8453 |
 
-Apply migration `0099_lazy_mint_merkle_verifier.sql` too. With `MERKLE_VERIFIER_ADDRESS`
+Apply migration `0105_lazy_mint_merkle_verifier.sql` too. With `MERKLE_VERIFIER_ADDRESS`
 set, the merkle-root cron batches only new-format (v2) commitments, at most one root per
-UTC day, and records that day on the root. Commitments made before 0099 keep their old
+UTC day, and records that day on the root. Commitments made before 0105 keep their old
 leaves: they still verify on `/verify`, but cannot be registered on chain with a proof.
 
 A sale of an artwork with a v2 commitment queues `artwork_register_proof` instead of

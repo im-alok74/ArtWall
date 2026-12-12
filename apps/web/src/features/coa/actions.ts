@@ -443,7 +443,7 @@ export async function createMintCommitment(artworkId: string): Promise<Result<{ 
     // (tokenIdFor(artworkId)), so a second commitment, e.g. for another
     // edition's certificate, could never be registered. Asking again returns
     // the one that exists. Editions as separate tokens would need an
-    // edition-aware token id across every chain path; not done (see 0099).
+    // edition-aware token id across every chain path; not done (see 0105).
     const [existing] = await db
       .select({ id: mintCommitments.id, leafHash: mintCommitments.leafHash })
       .from(mintCommitments)

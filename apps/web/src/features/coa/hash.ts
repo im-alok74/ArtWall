@@ -27,7 +27,7 @@ function word(hexNo0x: string): string {
 }
 
 /**
- * LEGACY (leaf_version 1). Kept so commitments created before migration 0099
+ * LEGACY (leaf_version 1). Kept so commitments created before migration 0105
  * still verify off-chain on /verify; it is NOT the format the contract checks,
  * so a v1 commitment can never be registered with registerWithProof. New
  * commitments use computeLazyMintLeaf.

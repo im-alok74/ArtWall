@@ -1,4 +1,4 @@
--- 0099: lazy mint anchored on MerkleVerifier (Bible §14).
+-- 0105: lazy mint anchored on MerkleVerifier (Bible §14).
 --
 -- Commitments now use one leaf format shared with the contract
 -- (ArtworkRegistry.lazyMintLeaf): keccak256(bytes.concat(keccak256(abi.encode(
