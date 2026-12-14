@@ -1,11 +1,20 @@
 import { afterAll, describe, expect, it } from "vitest";
 
-import { makeArtwork, makeUser, makeVenue, purgeTestData, q, tid } from "@/test/fixtures";
+import { makeArtwork, makeUser, makeVenue, purgeTestData, q, RUN, tid } from "@/test/fixtures";
 import { resolveToken } from "@/features/physical-wall/data/tokens";
 import { ensureSlotQrToken, getSlotPublicView } from "@/features/wallos/slot-qr";
 
 afterAll(async () => {
-  await q(`delete from pw_qr_tokens where subject_type = 'slot' and subject_id like 'betest\\_%'`);
+  const like = `betest\\_${RUN}\\_%`;
+  await q(`delete from pw_qr_tokens where subject_type = 'slot' and subject_id like $1`, [like]);
+  // purgeTestData deletes venues but not the WallOS hierarchy under them
+  // (on delete restrict everywhere), so remove it first.
+  await q(`update exhibitions set wall_slot_id = null where wall_slot_id like $1 and kind = 'physical'`, [like]);
+  await q(`delete from slots where id like $1`, [like]);
+  await q(`delete from walls where id like $1`, [like]);
+  await q(`delete from rooms_zones where id like $1`, [like]);
+  await q(`delete from floors where id like $1`, [like]);
+  await q(`delete from buildings where id like $1`, [like]);
   await purgeTestData();
 });
 
