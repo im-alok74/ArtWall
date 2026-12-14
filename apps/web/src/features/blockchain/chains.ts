@@ -22,7 +22,6 @@ const CHAIN_NAMES: Record<number, string> = {
   8453: "Base",
   84532: "Base Sepolia (testnet)",
   11155111: "Sepolia (testnet)",
-  2442: "Polygon zkEVM Cardona (testnet)",
 };
 
 export function chainName(id: number | null | undefined): string {
