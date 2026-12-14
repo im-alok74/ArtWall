@@ -3,6 +3,7 @@ import "server-only";
 import type { PoolClient } from "pg";
 
 import type { Address } from "@/features/orders/address";
+import { activeFacilitatorJoin, facilitatorFromRow } from "@/features/consignments/consignment";
 import { BLOCKED_SQL, classifyCartRow, EXHIBITION_LOCKED_SQL, ISSUE_MESSAGES } from "@/features/orders/cart-rules";
 import { checkoutTotals, groupBySeller, type CartLine } from "@/features/orders/money";
 import { getMarketplaceSettings, getOpenCommissionSplit } from "@/features/orders/settings";
@@ -92,13 +93,18 @@ export async function createPendingOrder(
     price: number | null;
     exhibition_locked: boolean;
     blocked: boolean;
+    consignment_id: string | null;
+    gallery_user_id: string | null;
+    commission_bps: number | null;
   }>(
     `select c.artwork_id, c.curator_user_id, a."userId" as seller_id, a.title, a."imageUrl" as image, a.status,
             a."isPublic" as is_public, p.published as seller_published, a.price_paise as price,
-            ${EXHIBITION_LOCKED_SQL} as exhibition_locked, ${BLOCKED_SQL} as blocked
+            ${EXHIBITION_LOCKED_SQL} as exhibition_locked, ${BLOCKED_SQL} as blocked,
+            fac.consignment_id, fac.gallery_user_id, fac.commission_bps
      from cart_items c
      join artworks a on a.id = c.artwork_id
      left join artist_profiles p on p."userId" = a."userId"
+     ${activeFacilitatorJoin("$1")}
      where c.user_id = $1 and ($2::text is null or c.artwork_id = $2)
      order by a.id
      for update of a`,
@@ -131,6 +137,8 @@ export async function createPendingOrder(
     sellerId: r.seller_id,
     unitPricePaise: offer && r.artwork_id === offer.artworkId ? offer.amountPaise : r.price!,
     curatorUserId: r.curator_user_id,
+    // §A15: the facilitator is recorded on the order from the work's active consignment.
+    facilitator: facilitatorFromRow(r),
   }));
   const groups = groupBySeller(lines, policy.split, settings.flatShippingPaise);
   const totals = checkoutTotals(groups);
@@ -160,18 +168,23 @@ export async function createPendingOrder(
     const soId = newId("sord");
     await client.query(
       `insert into seller_orders (id, order_id, seller_id, status, subtotal_paise, shipping_paise, total_paise,
-                                  platform_fee_paise, curator_fee_paise, seller_net_paise, commission_policy_version_id)
-       values ($1, $2, $3, 'pending_payment', $4, $5, $6, $7, $8, $9, $10)`,
-      [soId, orderId, g.sellerId, g.subtotalPaise, g.shippingPaise, g.totalPaise, g.platformFeePaise, g.curatorFeePaise, g.sellerNetPaise, policy.id]
+                                  platform_fee_paise, curator_fee_paise, facilitator_fee_paise, seller_net_paise, commission_policy_version_id)
+       values ($1, $2, $3, 'pending_payment', $4, $5, $6, $7, $8, $9, $10, $11)`,
+      [soId, orderId, g.sellerId, g.subtotalPaise, g.shippingPaise, g.totalPaise, g.platformFeePaise, g.curatorFeePaise, g.facilitatorFeePaise, g.sellerNetPaise, policy.id]
     );
     await recordOrderEvent(client, { orderId, sellerOrderId: soId, from: null, to: "pending_payment", actorId: buyer.id });
     for (const l of g.lines) {
       const src = titles.get(l.artworkId)!;
       await client.query(
         `insert into order_items (id, order_id, seller_order_id, artwork_id, seller_id, title_snapshot, image_snapshot, unit_price_paise,
-                                  platform_fee_paise, curator_user_id, curator_fee_paise, seller_net_paise)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-        [newId("oit"), orderId, soId, l.artworkId, l.sellerId, src.title, src.image, l.unitPricePaise, l.platformFeePaise, l.curatorUserId, l.curatorFeePaise, l.sellerNetPaise]
+                                  platform_fee_paise, curator_user_id, curator_fee_paise, facilitator_user_id, consignment_id,
+                                  facilitator_fee_paise, seller_net_paise)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+        [
+          newId("oit"), orderId, soId, l.artworkId, l.sellerId, src.title, src.image, l.unitPricePaise, l.platformFeePaise,
+          l.curatorUserId, l.curatorFeePaise, l.facilitator?.userId ?? null, l.facilitator?.consignmentId ?? null,
+          l.facilitatorFeePaise, l.sellerNetPaise,
+        ]
       );
     }
   }

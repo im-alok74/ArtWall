@@ -126,7 +126,11 @@ export function StudioShell({
           <p className="studio-eyebrow px-3 pb-3">Workspace</p>
           <nav aria-label="Studio navigation" className="flex flex-col gap-1">
             {(showOrders
-              ? [...navigation, { label: "Orders", href: "/studio/orders", icon: ShoppingBag }]
+              ? [
+                  ...navigation,
+                  { label: "Orders", href: "/studio/orders", icon: ShoppingBag },
+                  { label: "Consignments", href: "/studio/consignments", icon: GalleryHorizontal },
+                ]
               : navigation
             ).map((item) => (
               <StudioNavItem
