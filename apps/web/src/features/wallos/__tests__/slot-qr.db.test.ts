@@ -1,0 +1,55 @@
+import { afterAll, describe, expect, it } from "vitest";
+
+import { makeArtwork, makeUser, makeVenue, purgeTestData, q, tid } from "@/test/fixtures";
+import { resolveToken } from "@/features/physical-wall/data/tokens";
+import { ensureSlotQrToken, getSlotPublicView } from "@/features/wallos/slot-qr";
+
+afterAll(async () => {
+  await q(`delete from pw_qr_tokens where subject_type = 'slot' and subject_id like 'betest\\_%'`);
+  await purgeTestData();
+});
+
+async function makeSlot() {
+  const venueId = await makeVenue();
+  const b = tid("bldg"), f = tid("floor"), z = tid("zone"), w = tid("wall"), s = tid("slot");
+  await q(`insert into buildings (id, venue_id, name) values ($1, $2, 'Main')`, [b, venueId]);
+  await q(`insert into floors (id, building_id, name) values ($1, $2, 'Ground')`, [f, b]);
+  await q(`insert into rooms_zones (id, floor_id, name) values ($1, $2, 'Lobby')`, [z, f]);
+  await q(`insert into walls (id, room_zone_id, name) values ($1, $2, 'North wall')`, [w, z]);
+  await q(`insert into slots (id, wall_id, label) values ($1, $2, 'A1')`, [s, w]);
+  return s;
+}
+
+describe("permanent slot QR (Rule 22)", () => {
+  it("issues one token per slot, resolves to the slot, and never changes", async () => {
+    const slot = await makeSlot();
+    const token = await ensureSlotQrToken(slot);
+    expect(token).toBeTruthy();
+    expect(await ensureSlotQrToken(slot)).toBe(token);
+    const resolved = await resolveToken(token!);
+    expect(resolved).toMatchObject({ ok: true, subject: { subjectType: "slot", subjectId: slot } });
+    expect(await ensureSlotQrToken("betest_no_such_slot")).toBeNull();
+  });
+
+  it("an empty slot is a valid scan; a live show on the slot lists its public works", async () => {
+    const slot = await makeSlot();
+    const empty = await getSlotPublicView(slot);
+    expect(empty).toMatchObject({ slotLabel: "A1", wallName: "North wall", roomName: "Lobby", exhibition: null, artworks: [] });
+
+    const owner = await makeUser();
+    const shown = await makeArtwork(owner.id, { title: "Shown", isPublic: true });
+    const hidden = await makeArtwork(owner.id, { title: "Hidden", isPublic: false });
+    const exh = tid("exh");
+    await q(
+      `insert into exhibitions (id, user_id, title, status, kind, wall_slot_id, start_date, end_date)
+       values ($1, $2, 'Monsoon show', 'published', 'physical', $3, '2032-01-01', '2032-01-31')`,
+      [exh, owner.id, slot]
+    );
+    for (const art of [shown, hidden]) {
+      await q(`insert into exhibition_artworks (exhibition_id, artwork_id, display_order) values ($1, $2, 0)`, [exh, art]);
+    }
+    const view = await getSlotPublicView(slot);
+    expect(view?.exhibition).toMatchObject({ id: exh, title: "Monsoon show" });
+    expect(view?.artworks.map((a) => a.title)).toEqual(["Shown"]);
+  });
+});
