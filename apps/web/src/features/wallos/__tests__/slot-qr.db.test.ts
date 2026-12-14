@@ -40,6 +40,19 @@ describe("permanent slot QR (Rule 22)", () => {
     expect(await ensureSlotQrToken("betest_no_such_slot")).toBeNull();
   });
 
+  it("replaces a slot token this server did not sign (seed data) with a signed one", async () => {
+    const slot = await makeSlot();
+    const unsigned = tid("qr");
+    await q(`insert into pw_qr_tokens (token, subject_type, subject_id) values ($1, 'slot', $2)`, [unsigned, slot]);
+    expect((await resolveToken(unsigned)).ok).toBe(false);
+    const token = await ensureSlotQrToken(slot);
+    expect(token).not.toBe(unsigned);
+    expect(await resolveToken(token!)).toMatchObject({ ok: true, subject: { subjectType: "slot", subjectId: slot } });
+    const [old] = await q<{ revoked_at: Date | null }>(`select revoked_at from pw_qr_tokens where token = $1`, [unsigned]);
+    expect(old.revoked_at).not.toBeNull();
+    expect(await ensureSlotQrToken(slot)).toBe(token);
+  });
+
   it("an empty slot is a valid scan; a live show on the slot lists its public works", async () => {
     const slot = await makeSlot();
     const empty = await getSlotPublicView(slot);
