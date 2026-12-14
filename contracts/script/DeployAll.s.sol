@@ -82,9 +82,12 @@ contract DeployAll is Script {
         d.coa = new ArtwallCOA(finalAdmin, signer); // COA is not behind a proxy; admin is final from the start
 
         // Wiring.
-        bytes32 op = d.wall.OPERATOR_ROLE();
-        d.wall.grantRole(op, address(d.exhibition)); // recordExhibition
-        d.wall.grantRole(op, address(d.revenue)); // recordSale
+        // The two contracts that bump wall counters get RECORDER_ROLE, not
+        // OPERATOR_ROLE: they can bump counters and nothing else, and the
+        // operator's hot key cannot bump counters at all.
+        bytes32 recorder = d.wall.RECORDER_ROLE();
+        d.wall.grantRole(recorder, address(d.exhibition)); // recordExhibition
+        d.wall.grantRole(recorder, address(d.revenue)); // recordSale
         d.revenue.setRegistries(address(d.artwork), address(d.wall));
         d.artwork.setMerkleVerifier(address(d.merkle));
 
@@ -114,8 +117,11 @@ contract DeployAll is Script {
         }
         require(d.artwork.hasRole(d.artwork.OPERATOR_ROLE(), operator), "operator role");
         require(d.merkle.hasRole(d.merkle.ANCHOR_ROLE(), anchor), "anchor role");
-        require(d.wall.hasRole(d.wall.OPERATOR_ROLE(), address(d.exhibition)), "exhibition not wall operator");
-        require(d.wall.hasRole(d.wall.OPERATOR_ROLE(), address(d.revenue)), "revenue not wall operator");
+        require(d.wall.hasRole(d.wall.RECORDER_ROLE(), address(d.exhibition)), "exhibition not wall recorder");
+        require(d.wall.hasRole(d.wall.RECORDER_ROLE(), address(d.revenue)), "revenue not wall recorder");
+        require(!d.wall.hasRole(d.wall.RECORDER_ROLE(), operator), "operator holds wall recorder");
+        require(!d.wall.hasRole(d.wall.OPERATOR_ROLE(), address(d.exhibition)), "exhibition holds wall operator");
+        require(!d.wall.hasRole(d.wall.OPERATOR_ROLE(), address(d.revenue)), "revenue holds wall operator");
         require(address(d.revenue.artworkRegistry()) == address(d.artwork), "revenue->artwork");
         require(address(d.revenue.wallRegistry()) == address(d.wall), "revenue->wall");
         require(address(d.artwork.merkleVerifier()) == address(d.merkle), "artwork->merkle");

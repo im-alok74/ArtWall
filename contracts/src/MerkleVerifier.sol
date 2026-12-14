@@ -18,8 +18,9 @@ import {MerkleProof} from "@openzeppelin/contracts/utils/cryptography/MerkleProo
  *      idempotent and makes a double-post a loud revert rather than a silent
  *      second root.
  *
- *      §118 rate cap: at most one root per day index, and `postRoot` is
- *      pausable, so a leaked anchor key cannot spam roots.
+ *      §118 rate cap: at most one root per day index, no root for a day that
+ *      has not started yet, and `postRoot` is pausable, so a leaked anchor
+ *      key can neither spam roots nor squat on future days.
  *
  *      §80 — a root is a hash over off-chain commitments. The leaves are
  *      never reconstructed on-chain and no leaf content (image, KYC, buyer)
@@ -49,6 +50,7 @@ contract MerkleVerifier is ArtwallUpgradeable {
     error DayAlreadyAnchored(uint64 dayIndex, bytes32 existingRoot);
     error UnknownRoot(bytes32 root);
     error ZeroRoot();
+    error FutureDay(uint64 dayIndex, uint64 currentDayIndex);
 
     function initialize(address admin, address anchor) external initializer {
         // The anchoring cron is this contract's only writer, so it takes
@@ -63,6 +65,11 @@ contract MerkleVerifier is ArtwallUpgradeable {
     function postRoot(bytes32 root, uint64 dayIndex, uint32 leafCount) external whenNotPaused {
         if (!hasRole(ANCHOR_ROLE, msg.sender)) revert NotAnchor();
         if (root == bytes32(0)) revert ZeroRoot();
+        // A day can be anchored only once, so without this a leaked anchor
+        // key could squat every future day index with junk roots and block
+        // real anchoring for good. Backfilling a missed past day stays allowed.
+        uint64 today = uint64(block.timestamp / 1 days);
+        if (dayIndex > today) revert FutureDay(dayIndex, today);
         if (_roots[root].exists) revert RootAlreadyPosted(root);
         bytes32 existing = rootOfDay[dayIndex];
         if (existing != bytes32(0)) revert DayAlreadyAnchored(dayIndex, existing);

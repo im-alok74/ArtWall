@@ -30,7 +30,7 @@ contract EchidnaDistributor {
         art = ArtworkRegistry(address(new ERC1967Proxy(address(new ArtworkRegistry()), abi.encodeCall(ArtworkRegistry.initialize, (address(this), address(this))))));
         wall = WallRegistry(address(new ERC1967Proxy(address(new WallRegistry()), abi.encodeCall(WallRegistry.initialize, (address(this), address(this))))));
         rev = RevenueDistributor(address(new ERC1967Proxy(address(new RevenueDistributor()), abi.encodeCall(RevenueDistributor.initialize, (address(this), address(this), 0)))));
-        wall.grantRole(wall.OPERATOR_ROLE(), address(rev));
+        wall.grantRole(wall.RECORDER_ROLE(), address(rev));
         rev.setRegistries(address(art), address(wall));
         art.registerArtwork(1, address(this), keccak256("m"), bytes32(0), address(this), ROYALTY);
         wall.registerSlot(1, keccak256("v"), address(this), 1000, 800, 1000);

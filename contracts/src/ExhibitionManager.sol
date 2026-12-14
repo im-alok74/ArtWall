@@ -42,6 +42,13 @@ contract ExhibitionManager is ArtwallUpgradeable {
     ///      can be rotated independently of the key that writes records.
     bytes32 public constant ATTESTOR_ROLE = keccak256("ATTESTOR_ROLE");
 
+    /// @notice Ceiling on how far ahead one attestation may run. Without it a
+    ///         single bad write, or a leaked attestor key, could mark an
+    ///         artwork eligible for decades and defeat the expiry §119 relies
+    ///         on. Constant for the same reason as UPGRADE_DELAY: a key should
+    ///         not be able to widen its own limit.
+    uint64 public constant MAX_ATTESTATION_TTL = 365 days;
+
     enum Status {
         None,
         Scheduled,
@@ -85,6 +92,8 @@ contract ExhibitionManager is ArtwallUpgradeable {
     error SlotNotAvailable(uint256 slotId);
     error BadWindow(uint64 startAt, uint64 endAt);
     error IllegalTransition(Status from, Status to);
+    error AttestationTooLong(uint64 until, uint64 maxUntil);
+    error WindowOver(uint256 exhibitionId, uint64 endAt);
 
     function initialize(address admin, address operator, address wallRegistry_, address artworkRegistry_)
         external
@@ -108,6 +117,8 @@ contract ExhibitionManager is ArtwallUpgradeable {
         if (!hasRole(ATTESTOR_ROLE, msg.sender)) revert NotAttestor();
         if (!artworkRegistry.exists(artworkTokenId)) revert UnknownArtwork(artworkTokenId);
         require(until > block.timestamp, "attestation already expired");
+        uint64 maxUntil = uint64(block.timestamp) + MAX_ATTESTATION_TTL;
+        if (until > maxUntil) revert AttestationTooLong(until, maxUntil);
         eligibleUntil[artworkTokenId] = until;
         emit EligibilityAttested(artworkTokenId, until);
     }
@@ -161,10 +172,12 @@ contract ExhibitionManager is ArtwallUpgradeable {
 
     /// @notice Scheduled -> Active. Re-checks eligibility: an artwork whose
     ///         attestation lapsed between scheduling and hanging must not go
-    ///         up.
+    ///         up. A window that has already closed cannot be activated
+    ///         either; it has to be ended or cancelled instead.
     function activate(uint256 exhibitionId) external whenNotPaused onlyOperator {
         Exhibition storage e = _requireExhibition(exhibitionId);
         if (e.status != Status.Scheduled) revert IllegalTransition(e.status, Status.Active);
+        if (block.timestamp >= e.endAt) revert WindowOver(exhibitionId, e.endAt);
         if (!isEligible(e.artworkTokenId)) revert ArtworkNotEligible(e.artworkTokenId);
         e.status = Status.Active;
         emit ExhibitionStatusChanged(exhibitionId, Status.Active);

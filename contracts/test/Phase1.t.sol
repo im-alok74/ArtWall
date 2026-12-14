@@ -40,7 +40,7 @@ contract Phase1Test is Test {
         );
         vm.startPrank(admin);
         rev.setRegistries(address(art), address(wall));
-        wall.grantRole(wall.OPERATOR_ROLE(), address(rev)); // distributor records sales on the wall
+        wall.grantRole(wall.RECORDER_ROLE(), address(rev)); // distributor records sales on the wall
         art.setMerkleVerifier(address(mv));
         vm.stopPrank();
     }
@@ -273,7 +273,8 @@ contract Phase1Test is Test {
         vm.expectRevert(bytes("dimensions must be nonzero"));
         wall.updateSlot(7, 0, 900);
 
-        vm.startPrank(operator);
+        // Sales are recorded by the distributor (RECORDER_ROLE), never the operator.
+        vm.startPrank(address(rev));
         wall.recordSale(7, 100);
         wall.recordSale(7, 250);
         vm.stopPrank();

@@ -95,6 +95,7 @@ contract ArtworkRegistry is ArtwallUpgradeable, IERC2981 {
     error TagAlreadyBound(bytes32 nfcTagUidHash);
     error TagAlreadySet(uint256 tokenId, bytes32 existing);
     error ZeroAddress();
+    error RoyaltyWithoutReceiver(uint96 bps);
     error ZeroTokenId();
     error NotActive(uint256 tokenId, Status status);
     error SameMetadata(uint256 tokenId);
@@ -154,6 +155,9 @@ contract ArtworkRegistry is ArtwallUpgradeable, IERC2981 {
         if (_artworks[tokenId].exists) revert ArtworkAlreadyExists(tokenId);
         if (owner == address(0)) revert ZeroAddress();
         if (royaltyBps > MAX_ROYALTY_BPS) revert RoyaltyAboveCap(royaltyBps);
+        // A nonzero rate with no receiver would make royaltyInfo report "no
+        // royalty" while the record says one is owed.
+        if (royaltyBps != 0 && royaltyReceiver == address(0)) revert RoyaltyWithoutReceiver(royaltyBps);
         if (nfcTagUidHash != bytes32(0)) {
             if (artworkByNfcTagHash[nfcTagUidHash] != 0) revert TagAlreadyBound(nfcTagUidHash);
             artworkByNfcTagHash[nfcTagUidHash] = tokenId;
@@ -210,6 +214,7 @@ contract ArtworkRegistry is ArtwallUpgradeable, IERC2981 {
         Artwork storage a = _artworks[tokenId];
         if (!a.exists) revert UnknownArtwork(tokenId);
         if (bps > MAX_ROYALTY_BPS) revert RoyaltyAboveCap(bps);
+        if (bps != 0 && receiver == address(0)) revert RoyaltyWithoutReceiver(bps);
         a.royaltyReceiver = receiver;
         a.royaltyBps = bps;
         emit RoyaltyUpdated(tokenId, receiver, bps);

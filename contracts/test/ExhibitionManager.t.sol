@@ -45,12 +45,12 @@ contract ExhibitionManagerTest is Test {
             )
         );
         // ExhibitionManager must be able to bump the wall's counter.
-        // `walls.OPERATOR_ROLE()` is itself a call, so reading it inline would
+        // `walls.RECORDER_ROLE()` is itself a call, so reading it inline would
         // consume the single-call prank and `grantRole` would run as the
         // default sender — which holds no admin role.
-        bytes32 wallsOperator = walls.OPERATOR_ROLE();
+        bytes32 wallsRecorder = walls.RECORDER_ROLE();
         vm.prank(admin);
-        walls.grantRole(wallsOperator, address(mgr));
+        walls.grantRole(wallsRecorder, address(mgr));
 
         vm.startPrank(gateway);
         artworks.registerArtwork(TOKEN, artist, keccak256("meta"), keccak256("tag"), artist, 500);
@@ -204,5 +204,58 @@ contract ExhibitionManagerTest is Test {
         vm.prank(stranger);
         vm.expectRevert(ArtwallUpgradeable.NotOperator.selector);
         mgr.scheduleExhibition(1, SLOT, TOKEN, uint64(block.timestamp), uint64(block.timestamp + 1 days));
+    }
+
+    /// One attestation cannot outlive the on-chain ceiling, so a bad write or
+    /// a leaked attestor key cannot mark an artwork eligible for decades.
+    function test_attestationCappedAtMaxTtl() public {
+        uint64 maxUntil = uint64(block.timestamp) + mgr.MAX_ATTESTATION_TTL();
+        vm.prank(gateway);
+        mgr.attestEligibility(TOKEN, maxUntil);
+        assertEq(mgr.eligibleUntil(TOKEN), maxUntil);
+
+        vm.prank(gateway);
+        vm.expectRevert(abi.encodeWithSelector(ExhibitionManager.AttestationTooLong.selector, maxUntil + 1, maxUntil));
+        mgr.attestEligibility(TOKEN, maxUntil + 1);
+    }
+
+    /// A closed window cannot be hung; the gateway ends or cancels it instead.
+    function test_cannotActivateAfterWindowCloses() public {
+        vm.prank(gateway);
+        mgr.attestEligibility(TOKEN, uint64(block.timestamp + 60 days));
+        _schedule(1); // 7-day window
+        uint64 endAt = mgr.getExhibition(1).endAt;
+        vm.warp(endAt);
+        vm.prank(gateway);
+        vm.expectRevert(abi.encodeWithSelector(ExhibitionManager.WindowOver.selector, uint256(1), endAt));
+        mgr.activate(1);
+
+        vm.prank(gateway);
+        mgr.cancel(1);
+        assertEq(mgr.activeExhibitionOfSlot(SLOT), 0);
+    }
+
+    function test_pauseBlocksScheduling() public {
+        _attest();
+        vm.prank(admin);
+        mgr.pause();
+        vm.prank(gateway);
+        vm.expectRevert();
+        mgr.scheduleExhibition(1, SLOT, TOKEN, uint64(block.timestamp), uint64(block.timestamp + 1 days));
+    }
+
+    function test_onlyAttestorCanRevoke() public {
+        _attest();
+        vm.prank(stranger);
+        vm.expectRevert(ExhibitionManager.NotAttestor.selector);
+        mgr.revokeEligibility(TOKEN);
+        assertTrue(mgr.isEligible(TOKEN));
+    }
+
+    /// The gateway's own key cannot bump the wall counter outside scheduling.
+    function test_gatewayCannotBumpWallCounterDirectly() public {
+        vm.prank(gateway);
+        vm.expectRevert(WallRegistry.NotRecorder.selector);
+        walls.recordExhibition(SLOT);
     }
 }
