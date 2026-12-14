@@ -4,6 +4,7 @@ import type { PoolClient } from "pg";
 
 import { enqueueSaleChainWrites } from "@/features/blockchain/sale-chain-enqueue";
 import { splitRelease } from "@/features/orders/money";
+import { creditOwedPayouts } from "@/features/rang/store";
 import { transitionSellerOrder, lockSellerOrder } from "@/features/orders/transitions";
 import { newId, PreconditionError } from "@/features/physical-wall/actions/shared";
 
@@ -240,6 +241,8 @@ export async function releaseSellerOrderEscrow(
     }
   }
   await client.query(`update escrow_holds set status = 'released' where id = $1`, [hold.id]);
+  // 0115: the payees get their share as Rang at once (when Rang payouts are on).
+  await creditOwedPayouts(client, sellerOrderId);
   // Chain record of the settlement (no-op unless CHAIN_OUTBOX_ENABLED=true); same transaction as the release.
   await enqueueSaleChainWrites(client, sellerOrderId);
   await transitionSellerOrder(client, sellerOrderId, "completed", {

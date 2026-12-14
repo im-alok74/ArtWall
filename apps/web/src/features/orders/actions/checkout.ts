@@ -5,8 +5,10 @@ import { z } from "zod";
 import { addressSchema } from "@/features/orders/address";
 import { requireBuyer } from "@/features/orders/authorize";
 import { enforcePolicy } from "@/features/orders/rate-limit";
+import { loadCart } from "@/features/orders/cart";
 import { createPendingOrder, expireOverdueCheckouts, releasePendingOrder } from "@/features/orders/checkout";
-import { settleCheckoutPayment } from "@/features/orders/settlement";
+import { formatRang } from "@/features/rang/rang";
+import { settleCheckoutPayment, settleRangPayment } from "@/features/orders/settlement";
 import { attempt, inTransaction, newId, parseInput, PreconditionError, type Result } from "@/features/physical-wall/actions/shared";
 import {
   createMarketplaceOrder,
@@ -35,6 +37,8 @@ const placeInput = z.object({
   onlyArtworkId: z.string().trim().min(1).max(64).nullish(),
   /** Pay for an accepted offer (its thread id). The price is read from the offer on the server. */
   offerId: z.string().trim().min(1).max(64).nullish(),
+  /** 0115: pay the whole order from the buyer's Rang wallet instead of Razorpay. */
+  payWith: z.enum(["razorpay", "rang"]).optional(),
 });
 
 export interface CheckoutStart {
@@ -50,12 +54,27 @@ export interface CheckoutStart {
 
 export async function placeCheckout(raw: unknown): Promise<Result<CheckoutStart>> {
   return attempt("placeCheckout", async () => {
-    const { address, idempotencyKey, onlyArtworkId, offerId } = parseInput(placeInput, raw);
+    const { address, idempotencyKey, onlyArtworkId, offerId, payWith } = parseInput(placeInput, raw);
     const buyer = await requireBuyer();
     await enforcePolicy("checkout", buyer.id);
-    if (!isRazorpayConfigured()) throw new PreconditionError("Online payment is not switched on yet.");
+    if (payWith !== "rang" && !isRazorpayConfigured()) throw new PreconditionError("Online payment is not switched on yet.");
     const keyId = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID ?? process.env.RAZORPAY_KEY_ID ?? "";
 
+    if (payWith === "rang" && offerId) {
+      // The up-front balance check prices the cart, not the offer; offers are paid by card for now.
+      throw new PreconditionError("An accepted offer is paid by card for now. Choose Pay now to continue.");
+    }
+    if (payWith === "rang") {
+      // Refuse before any order exists, so a short wallet never leaves the works held by a stranded checkout.
+      const [cart, bal] = await Promise.all([
+        loadCart(buyer.id, onlyArtworkId ?? null),
+        pool.query<{ balance_paise: string }>(`select balance_paise from rang_accounts where user_id = $1`, [buyer.id]),
+      ]);
+      const balance = Number(bal.rows[0]?.balance_paise ?? 0);
+      if (balance < cart.totals.totalPaise) {
+        throw new PreconditionError(`Your Rang wallet has ${formatRang(balance)}; this order needs ${formatRang(cart.totals.totalPaise)}. Pay by card instead.`);
+      }
+    }
     // In its own transaction, so lapsed holds stay released even if this checkout fails.
     await inTransaction((client) => expireOverdueCheckouts(client));
     const order = await inTransaction((client) => createPendingOrder(client, buyer, address, idempotencyKey, onlyArtworkId, offerId ?? null));
@@ -63,6 +82,12 @@ export async function placeCheckout(raw: unknown): Promise<Result<CheckoutStart>
     const base = { orderId: order.orderId, orderNumber: order.orderNumber, amountPaise: order.totalPaise, currency: "INR" as const, keyId };
     if (order.status === "paid") return { ...base, status: "paid" as const, providerOrderId: order.providerOrderId };
     if (order.status !== "pending_payment") throw new PreconditionError("That checkout has expired. Start again from your cart.");
+    if (payWith === "rang") {
+      // Not enough Rang leaves the order pending (it keeps the works for the hold); the buyer can pay by card instead.
+      await settleRangPayment(order.orderId, buyer.id);
+      expireCatalog();
+      return { ...base, status: "paid" as const, providerOrderId: order.providerOrderId };
+    }
     if (order.providerOrderId) return { ...base, status: "pay" as const, providerOrderId: order.providerOrderId };
 
     try {

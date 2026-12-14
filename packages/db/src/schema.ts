@@ -1450,6 +1450,8 @@ export const marketplaceSettings = pgTable("marketplace_settings", {
   disputeWindowDays: integer("dispute_window_days").notNull().default(3),
   flatShippingPaise: integer("flat_shipping_paise").notNull().default(25000),
   maxOrderPaise: integer("max_order_paise").notNull().default(200000000),
+  /** 0115: credit payouts to the payee's Rang wallet (1 Rang = ₹1) instead of waiting for a bank payment. */
+  rangPayouts: boolean("rang_payouts").notNull().default(true),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -1592,6 +1594,8 @@ export const payouts = pgTable("payouts", {
   amountPaise: integer("amount_paise").notNull(),
   status: text("status").notNull().default("owed"),
   utr: text("utr"),
+  /** 0115: 'rang' when credited to the payee's Rang wallet, 'bank' when Finance paid it by bank. */
+  settledVia: text("settled_via"),
   approvedBy: text("approved_by"),
   paidAt: timestamp("paid_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -1632,6 +1636,38 @@ export const facilitatorCommissions = pgTable("facilitator_commissions", {
   resolvedAt: timestamp("resolved_at", { withTimezone: true }),
   resolutionNote: text("resolution_note"),
   commissionPolicyVersionId: text("commission_policy_version_id").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/* ── Rang wallet (0115): 1 Rang = ₹1, earned by artists, galleries and curators ── */
+
+export const rangAccounts = pgTable("rang_accounts", {
+  userId: text("user_id").primaryKey(),
+  balancePaise: bigint("balance_paise", { mode: "number" }).notNull().default(0),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Append-only. amount_paise is always positive; direction says which way it moved. */
+export const rangEntries = pgTable("rang_entries", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  direction: text("direction").notNull(), // credit | debit
+  amountPaise: bigint("amount_paise", { mode: "number" }).notNull(),
+  kind: text("kind").notNull(), // earning | withdrawal | withdrawal_reversed | spend | spend_refunded
+  sourceRef: text("source_ref").notNull(),
+  note: text("note"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const rangWithdrawals = pgTable("rang_withdrawals", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  amountPaise: bigint("amount_paise", { mode: "number" }).notNull(),
+  status: text("status").notNull().default("requested"), // requested | paid | rejected
+  utr: text("utr"),
+  decidedBy: text("decided_by"),
+  decidedAt: timestamp("decided_at", { withTimezone: true }),
+  note: text("note"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

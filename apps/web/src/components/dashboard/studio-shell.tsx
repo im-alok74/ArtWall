@@ -130,6 +130,7 @@ export function StudioShell({
                   ...navigation,
                   { label: "Orders", href: "/studio/orders", icon: ShoppingBag },
                   { label: "Consignments", href: "/studio/consignments", icon: GalleryHorizontal },
+                  { label: "Rang wallet", href: "/wallet", icon: Tag },
                 ]
               : navigation
             ).map((item) => (

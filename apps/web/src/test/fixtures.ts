@@ -187,6 +187,7 @@ const TRIGGER_ONLY_GUARDED = [
   "commission_policy_versions",
   "policy_decisions",
   "exhibition_transitions",
+  "rang_entries",
 ];
 const GUARDED = [...DELETE_REVOKED, "provenance_events", "coa_certificates", ...TRIGGER_ONLY_GUARDED];
 
@@ -230,6 +231,10 @@ export async function purgeTestData() {
     await client.query(`delete from order_payments where order_id in (${ords})`, [like]);
     await client.query(`delete from order_items where order_id in (${ords})`, [like]);
     await client.query(`delete from consignments where gallery_user_id like $1 or artist_user_id like $1`, [like]);
+    // 0115: the Rang wallet.
+    await client.query(`delete from rang_withdrawals where user_id like $1`, [like]);
+    await client.query(`delete from rang_entries where user_id like $1`, [like]);
+    await client.query(`delete from rang_accounts where user_id like $1`, [like]);
     await client.query(`delete from seller_orders where id in (${sos})`, [like]);
     await client.query(`delete from orders where id in (${ords})`, [like]);
     await client.query(`delete from cart_items where user_id like $1`, [like]);

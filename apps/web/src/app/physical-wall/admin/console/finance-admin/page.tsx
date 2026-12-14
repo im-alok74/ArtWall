@@ -77,6 +77,16 @@ export default async function FinanceAdminConsolePage() {
             <p className="text-ink-muted mt-1 text-xs">Held until the certificate transfers; decide the rest</p>
           </div>
         </Link>
+        <Link
+          href="/physical-wall/admin/console/finance-admin/rang-withdrawals"
+          className="border-hairline hover:bg-band flex items-center gap-3 rounded-md border p-5 transition-colors"
+        >
+          <IndianRupee className="size-5 shrink-0" aria-hidden />
+          <div>
+            <p className="text-sm font-medium">Rang withdrawals</p>
+            <p className="text-ink-muted mt-1 text-xs">Earners cashing out their Rang to a bank</p>
+          </div>
+        </Link>
       </div>
 
       <div>

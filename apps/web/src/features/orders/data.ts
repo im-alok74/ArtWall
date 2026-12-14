@@ -3,6 +3,7 @@ import "server-only";
 import type { Address } from "@/features/orders/address";
 import { COA_ISSUED_STATUSES } from "@/features/policy/trust";
 import { pool } from "@/lib/db/index";
+import { payoutStatusLabel } from "@/features/rang/rang";
 
 /**
  * Read models for the buyer, seller and Finance pages. Plain server functions
@@ -206,8 +207,11 @@ export async function getAdminOverview() {
      left join escrow_holds h on h.seller_order_id = so.id
      order by so.created_at desc limit 100`
   );
-  const payouts = await pool.query<{ id: string; payee_name: string | null; payee_kind: string; amount_paise: number; status: string; utr: string | null; verified: boolean; order_number: string }>(
-    `select py.id, u.name as payee_name, py.payee_kind, py.amount_paise, py.status, py.utr, u.identity_verified as verified, o.order_number
+  const payouts = await pool.query<{
+    id: string; payee_name: string | null; payee_kind: string; amount_paise: number; status: string; utr: string | null;
+    settled_via: string | null; verified: boolean; order_number: string;
+  }>(
+    `select py.id, u.name as payee_name, py.payee_kind, py.amount_paise, py.status, py.utr, py.settled_via, u.identity_verified as verified, o.order_number
      from payouts py join seller_orders so on so.id = py.seller_order_id join orders o on o.id = so.order_id
      left join "user" u on u.id = py.payee_user_id
      order by (py.status = 'owed') desc, py.created_at desc limit 100`
@@ -238,6 +242,9 @@ export async function getAdminOverview() {
       amountPaise: r.amount_paise,
       status: r.status,
       utr: r.utr,
+      settledVia: r.settled_via,
+      /** 0115: "Credited as Rang", "Paid by bank · UTR", "Owed" or "Held". */
+      statusLabel: payoutStatusLabel(r.status, r.settled_via, r.utr),
       identityVerified: r.verified,
       orderNumber: r.order_number,
     })),
