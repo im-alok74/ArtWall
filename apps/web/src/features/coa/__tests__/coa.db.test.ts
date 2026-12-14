@@ -2,6 +2,7 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { actAs } from "@/test/db-setup";
 import { makeArtwork, makeProfile, makeUser, purgeTestData, q, tid } from "@/test/fixtures";
+import { artworkRegisterKey } from "@/features/blockchain/sale-chain";
 import {
   addProvenanceEvent,
   createEdition,
@@ -116,15 +117,37 @@ describe("COA / provenance (BE-1.17 – 1.20)", () => {
       await q(`update commission_policies set active = true where kind = 'mint_royalty' and id = 'cpol_mint_v1'`);
     }
 
+    // Asking again for the same artwork returns the one commitment (one token per artwork).
+    const again = await createMintCommitment(art3);
+    expect(again.ok).toBe(true);
+    expect(await q(`select 1 from mint_commitments where artwork_id = $1`, [art3])).toHaveLength(1);
+
     // No active policy at all -> refuses rather than minting an undefined royalty.
+    const art4 = await makeArtwork(ok.id);
+    await issueCertificate(art4);
     await q(`update commission_policies set active = false where kind = 'mint_royalty' and active`);
     try {
-      expect(await createMintCommitment(art3)).toMatchObject({
+      expect(await createMintCommitment(art4)).toMatchObject({
         ok: false,
         error: expect.stringMatching(/no active commission policy/i),
       });
     } finally {
       await q(`update commission_policies set active = true where kind = 'mint_royalty' and id = 'cpol_mint_v1'`);
+    }
+
+    // Sold (or NFC-bound) first: the plain registration is queued, so a commitment could
+    // never be redeemed. Refused, and nothing is written.
+    const art5 = await makeArtwork(ok.id);
+    await issueCertificate(art5);
+    const key = artworkRegisterKey(art5);
+    await q(`insert into chain_outbox (id, idempotency_key, kind, payload) values ($1, $2, 'artwork_register', $3)`, [
+      tid("ob"), key, JSON.stringify({ artworkId: art5 }),
+    ]);
+    try {
+      expect(await createMintCommitment(art5)).toMatchObject({ ok: false, error: expect.stringMatching(/already being recorded on chain/i) });
+      expect(await q(`select 1 from mint_commitments where artwork_id = $1`, [art5])).toHaveLength(0);
+    } finally {
+      await q(`delete from chain_outbox where idempotency_key = $1`, [key]);
     }
   });
 

@@ -106,6 +106,16 @@ describe("failures lose nothing", () => {
     expect(s.get("a").status).toBe("confirmed");
   });
 
+  it("an already-applied write that differs on chain is confirmed and reported", async () => {
+    const s = new MemStore();
+    s.add("a");
+    const c = chain({ submit: async () => { throw new AlreadyAppliedError(undefined, "registered to 0xb, commitment says 0xa"); } });
+    const res = await runOutbox(s, c, later(1000));
+    expect(res.confirmed).toBe(1);
+    expect(s.get("a").status).toBe("confirmed");
+    expect(res.mismatches).toEqual([{ key: s.get("a").idempotencyKey, message: "registered to 0xb, commitment says 0xa" }]);
+  });
+
   it("reverted tx is dead-lettered, not retried forever", async () => {
     const s = new MemStore();
     s.add("a", { status: "submitted", txHash: "0xbad", submittedAt: T0 });
@@ -172,5 +182,19 @@ describe("daily write cap (§118)", () => {
   it("nextUtcMidnight rolls over month and year ends", () => {
     expect(nextUtcMidnight(new Date("2026-12-31T23:59:59Z")).toISOString()).toBe("2027-01-01T00:01:00.000Z");
     expect(nextUtcMidnight(new Date("2026-02-28T05:00:00Z")).toISOString()).toBe("2026-03-01T00:01:00.000Z");
+  });
+});
+
+describe("not ready yet", () => {
+  it("waits without spending an attempt, however often it is tried", async () => {
+    const { NotReadyError } = await import("@/features/blockchain/outbox-core");
+    const s = new MemStore();
+    s.add("a");
+    const waiting = chain({ submit: async () => { throw new NotReadyError("root not anchored yet", 3_600_000); } });
+    const res = await runOutbox(s, waiting, T0, { maxAttempts: 2 });
+    expect(res.waiting).toBe(1);
+    expect(s.get("a")).toMatchObject({ status: "pending", attempts: 0, nextAttemptAt: later(3_600_000) });
+    for (let i = 1; i <= 5; i++) await runOutbox(s, waiting, later(i * 3_600_000), { maxAttempts: 2 });
+    expect(s.get("a")).toMatchObject({ status: "pending", attempts: 0 });
   });
 });

@@ -8,6 +8,7 @@
  *      |  \--submit fails--> pending (backoff) ... --max attempts--> dead
  *   submitted --reverted--> dead      submitted --lost/reorged--> pending
  *   pending --DailyWriteCapReached--> pending (just after 00:00 UTC, attempt not counted)
+ *   pending --NotReady--> pending (later, attempt not counted: e.g. a lazy mint waiting for its day's root)
  *
  * Nothing is lost if the process dies at any arrow: rows are durable, a claim
  * goes stale and is re-taken, and re-submitting an already-applied write is a
@@ -48,9 +49,17 @@ export interface OutboxChain {
   blockNumber(): Promise<number>;
 }
 
-/** The contract rejected the write because that id is already recorded. */
+/**
+ * The contract rejected the write because that id is already recorded. `mismatch`
+ * says how what is on chain differs from what this write would have recorded,
+ * when the chain read for it found a difference (the row is still confirmed:
+ * the id is taken either way, and a person has to look).
+ */
 export class AlreadyAppliedError extends Error {
-  constructor(message = "already applied on chain") {
+  constructor(
+    message = "already applied on chain",
+    readonly mismatch?: string,
+  ) {
     super(message);
     this.name = "AlreadyAppliedError";
   }
@@ -65,6 +74,18 @@ export class DailyCapReachedError extends Error {
   constructor(message = "daily write cap reached on chain") {
     super(message);
     this.name = "DailyCapReachedError";
+  }
+}
+
+/**
+ * The write cannot be built yet, through no fault of its own: a lazy-mint
+ * registration whose day's root is not anchored on MerkleVerifier yet. It
+ * waits `retryAfterMs` without spending an attempt.
+ */
+export class NotReadyError extends Error {
+  constructor(message: string, readonly retryAfterMs: number = 60 * 60_000) {
+    super(message);
+    this.name = "NotReadyError";
   }
 }
 
@@ -103,6 +124,10 @@ export interface OutboxRunResult {
   requeued: number;
   /** Rows deferred to the next UTC day because the contract's daily cap is used up. */
   capped: number;
+  /** Rows deferred because what they need is not ready yet (NotReadyError). */
+  waiting: number;
+  /** Rows confirmed as already on chain whose on-chain record differs from the row. */
+  mismatches: { key: string; message: string }[];
 }
 
 export async function runOutbox(
@@ -112,7 +137,7 @@ export async function runOutbox(
   options: Partial<OutboxOptions> = {},
 ): Promise<OutboxRunResult> {
   const o = { ...DEFAULT_OUTBOX_OPTIONS, ...options };
-  const r: OutboxRunResult = { submitted: 0, confirmed: 0, retried: 0, dead: 0, requeued: 0, capped: 0 };
+  const r: OutboxRunResult = { submitted: 0, confirmed: 0, retried: 0, dead: 0, requeued: 0, capped: 0, waiting: 0, mismatches: [] };
 
   // 1. Submit what is due.
   for (const row of await store.claimDue(now, o.batch)) {
@@ -124,6 +149,12 @@ export async function runOutbox(
       if (err instanceof AlreadyAppliedError) {
         await store.markConfirmed(row.id, now, null);
         r.confirmed++;
+        if (err.mismatch) r.mismatches.push({ key: row.idempotencyKey, message: err.mismatch });
+        continue;
+      }
+      if (err instanceof NotReadyError) {
+        await store.markRetry(row.id, row.attempts, new Date(now.getTime() + err.retryAfterMs), err.message);
+        r.waiting++;
         continue;
       }
       if (err instanceof DailyCapReachedError) {

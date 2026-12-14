@@ -17,7 +17,9 @@ import {
   mintCommitments,
   artistProfiles,
 } from "@/lib/db/schema";
-import { computeMetadataHash, computeLeafHash } from "@/features/coa/hash";
+import { computeMetadataHash, computeLazyMintLeaf, ZERO_BYTES32 } from "@/features/coa/hash";
+import { toBytes32 } from "@/features/coa/merkle";
+import { artworkRegisterKey, tokenIdFor } from "@/features/blockchain/sale-chain";
 import { archiveCertificatePdf } from "@/features/coa/pdf-service";
 import { getActiveCommissionPolicy } from "@/features/policy/commission";
 import { getActor, hasRole } from "@/features/physical-wall/authorize";
@@ -437,11 +439,37 @@ export async function createMintCommitment(artworkId: string): Promise<Result<{ 
     if (!/^0x[0-9a-fA-F]{40}$/.test(wallet) || /^0x0{40}$/.test(wallet)) {
       throw new PreconditionError("Connect a wallet before minting: it receives the token and your royalties.");
     }
+    // One v2 commitment per artwork: the registry has one token per artwork
+    // (tokenIdFor(artworkId)), so a second commitment, e.g. for another
+    // edition's certificate, could never be registered. Asking again returns
+    // the one that exists. Editions as separate tokens would need an
+    // edition-aware token id across every chain path; not done (see 0105).
+    const [existing] = await db
+      .select({ id: mintCommitments.id, leafHash: mintCommitments.leafHash })
+      .from(mintCommitments)
+      .where(and(eq(mintCommitments.artworkId, artId), eq(mintCommitments.leafVersion, 2)));
+    if (existing) return { id: existing.id, leafHash: existing.leafHash };
+
+    // Already registered the plain way (sold or NFC-bound before any commitment): a
+    // proof for it could never be redeemed, so there is nothing to commit to.
+    const registered = await db.execute(sql`select 1 from chain_outbox where idempotency_key = ${artworkRegisterKey(artId)} limit 1`);
+    const registeredRows = Array.isArray(registered) ? registered : ((registered as { rows?: unknown[] }).rows ?? []);
+    if (registeredRows.length > 0) {
+      throw new PreconditionError("This artwork is already being recorded on chain from its sale or NFC tag, so it does not need a mint commitment.");
+    }
+
     const royaltyBps = (await getActiveCommissionPolicy("mint_royalty")).rateBps;
-    const leafHash = computeLeafHash({
-      artworkId: artId,
-      metadataHash: cert.metadataHash,
-      walletAddress: wallet,
+    // Bible §14 lazy mint, leaf_version 2: the exact leaf ArtworkRegistry.registerWithProof
+    // rebuilds, so this commitment can later be registered on chain from its proof.
+    // tokenIdFor is the same id the sale path registers, so either path lands on one token.
+    const tokenId = tokenIdFor(artId);
+    const metadataHash = toBytes32(cert.metadataHash);
+    const leafHash = computeLazyMintLeaf({
+      tokenId,
+      owner: wallet,
+      metadataHash,
+      nfcTagUidHash: ZERO_BYTES32,
+      royaltyReceiver: wallet,
       royaltyBps,
     });
 
@@ -455,6 +483,9 @@ export async function createMintCommitment(artworkId: string): Promise<Result<{ 
       walletAddress: wallet,
       erc2981RoyaltyBps: royaltyBps,
       status: "pending",
+      leafVersion: 2,
+      tokenId,
+      metadataHash,
     });
 
     await db.insert(provenanceEvents).values({

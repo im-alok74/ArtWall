@@ -32,7 +32,7 @@ Create five distinct addresses. Never reuse one across roles, never commit keys.
 | `DEPLOYER_PRIVATE_KEY` | Temporary admin that does the wiring | Throwaway; funded with test ETH; discard after step 4. |
 | `FINAL_ADMIN_ADDRESS` | `DEFAULT_ADMIN_ROLE` + `PAUSER_ROLE` | A **Safe** on Base Sepolia, 2-of-3. For a quick rehearsal a plain address works, but do the Safe at least once before mainnet. |
 | `OPERATOR_ADDRESS` | Application gateway: `OPERATOR_ROLE` (+ attestor) | Its private key becomes `CHAIN_OPERATOR_PRIVATE_KEY` in the web env. |
-| `ANCHOR_ADDRESS` | Daily Merkle-root cron | Holds `ANCHOR_ROLE` only. |
+| `ANCHOR_ADDRESS` | Daily Merkle-root cron | Holds `ANCHOR_ROLE` only. Its key becomes `CHAIN_ANCHOR_KMS_KEY_ID` (preferred, required on mainnet) or `CHAIN_ANCHOR_PRIVATE_KEY` (testnet only) in the web env, so derive the KMS address the same way as the operator's before the deploy. |
 | `MINT_SIGNER_ADDRESS` | `ArtwallCOA` voucher signer | Can be the existing signer. |
 
 The operator can be a raw key (testnet only) or an AWS KMS key (required on mainnet;
@@ -116,6 +116,27 @@ Then discard `DEPLOYER_PRIVATE_KEY`.
 | `CHAIN_INDEX_START_BLOCK` | block number of the deploy (the indexer starts here; get it from the `DeployAll` receipt) |
 | `CHAIN_OUTBOX_ENABLED` | `true` (last, after everything above) |
 | `CHAIN_DEFAULT_ROYALTY_BPS` | optional, default `400` |
+| `MERKLE_VERIFIER_ADDRESS` | from `84532.json`; switches the daily lazy-mint root from `ArtwallCOA.commitRoot` to `MerkleVerifier.postRoot` |
+| `CHAIN_ANCHOR_KMS_KEY_ID` / `CHAIN_ANCHOR_PRIVATE_KEY` | the anchor key (`ANCHOR_ADDRESS`); KMS preferred, raw key refused on chain 8453 |
+
+Apply migration `0105_lazy_mint_merkle_verifier.sql` too. With `MERKLE_VERIFIER_ADDRESS`
+set, the merkle-root cron batches only new-format (v2) commitments, at most one root per
+UTC day, and records that day on the root. Commitments made before 0105 keep their old
+leaves: they still verify on `/verify`, but cannot be registered on chain with a proof.
+
+A sale of an artwork with a v2 commitment queues `artwork_register_proof` instead of
+`artwork_register` (same key). It shows `pending` with attempts 0 and "waiting for mint
+commitment ...'s day root" in `last_error` until that day's root is `confirmed`; then it
+registers the artwork with the artist's wallet, the certificate's metadata hash and the mint
+royalty. Check with `cast call <ArtworkRegistry> "getArtwork(uint256)" <tokenId>`.
+
+An artwork already sold or NFC-bound before any commitment is registered the plain way, so
+asking for a commitment afterwards is refused. If a proof registration still finds its token
+taken (a race), the row is marked confirmed and, when the first owner, first metadata hash or
+royalty on chain differ from the commitment, the admins get an alert that lists the differences.
+
+When the registration confirms, the commitment is marked `minted` with the transaction hash,
+so the artwork counts as on chain for trust and exhibitions (P3).
 
 `NEXT_PUBLIC_NFT_CONTRACT_ADDRESS` is the **COA**. `DeployAll` deploys a new COA;
 keep the old address in the app unless you mean to switch, because vouchers are
