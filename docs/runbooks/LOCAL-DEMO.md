@@ -168,8 +168,8 @@ Sign in as `buyer.first@artwall.test`.
 | Grant a Wall Manager *(branch feat/wall-manager-grant)* | admin.wallnetwork | same page, pick a venue > Venue team | Grant by email; the manager gets that venue only |
 | Run the venue | wall.manager | `/wall-manager` | Venue details, listing on `/walls`, wall sizes, slot prices |
 | Book a wall slot | any artist | `/physical-wall/book` | Reserve, then pay at `/physical-wall/bookings` (or an admin marks it paid at `/physical-wall/admin/bookings`) |
-| Install and go live | admin / staff | `/physical-wall/ops` | Receive, checklist, Verify and go live; the slot QR opens the artwork at `/q/<token>` |
-| 3D placement | admin.wallnetwork | `/virtual/<id>` | Place an artwork on a virtual slot |
+| Install and go live *(admins: branch fix/admin-takeover-staff-tools)* | admin / staff | `/physical-wall/ops` | Receive, checklist, Verify and go live; the slot QR opens the artwork at `/q/<token>` |
+| 3D placement *(same branch for admins)* | admin.super | `/virtual/<id>` | Place an artwork on a virtual slot |
 
 ### 5. Admin
 
@@ -206,6 +206,7 @@ come with them: 0101 (mint, `fix/mint-from-studio`) and 0102 (venue owner).
 
 | Symptom | Fix |
 |---|---|
+| An admin opening `/physical-wall/ops`, `/wall-manager` or `/virtual/<id>` lands on the admin overview | Every admin account is sent to the admin panel until it picks "View site". Merge `fix/admin-takeover-staff-tools`, which lets admins reach those three work screens. Before that, open "View site" in the admin panel first. |
 | `supabase start` fails | Docker running? Free memory, `pnpm demo:down`, retry. |
 | Sign-in says invalid credentials | Re-run `pnpm demo:up` (it rewrites `SEED-CREDENTIALS.md`). |
 | Sign-in says "Too many attempts" | The rate limiter, working. Wait the time it shows, or use another account; sign in once per role before presenting. |
