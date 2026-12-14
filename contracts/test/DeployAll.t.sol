@@ -85,4 +85,9 @@ contract DeployAllTest is Test {
             assertGt(all[i].dailyWriteCap(), 0);
         }
     }
+
+    /// linkCoa accepts certificates only from the COA this deploy created.
+    function test_allowedCoaIsTheDeployedCoa() public view {
+        assertEq(d.artwork.allowedCoa(), address(d.coa));
+    }
 }

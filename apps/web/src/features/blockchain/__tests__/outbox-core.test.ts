@@ -198,3 +198,18 @@ describe("not ready yet", () => {
     expect(s.get("a")).toMatchObject({ status: "pending", attempts: 0 });
   });
 });
+
+describe("claim filters", () => {
+  it("passes the configured kinds to the store", async () => {
+    const s = new MemStore();
+    const seen: (readonly string[] | undefined)[] = [];
+    const orig = s.claimDue.bind(s);
+    s.claimDue = async (now: Date, limit: number, kinds?: readonly string[]) => {
+      seen.push(kinds);
+      return orig(now, limit);
+    };
+    await runOutbox(s, chain(), T0, { kinds: ["settlement"] });
+    await runOutbox(s, chain(), T0);
+    expect(seen).toEqual([["settlement"], undefined]);
+  });
+});

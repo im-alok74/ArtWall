@@ -51,6 +51,8 @@ export interface OutboxWrite {
   idempotencyKey: string;
   kind: OutboxKind;
   payload: unknown;
+  /** Idempotency keys of writes that must be confirmed first (0106). */
+  dependsOn?: string[];
 }
 
 /** The registry row every later write about this artwork waits on. */
@@ -60,7 +62,7 @@ export const artworkRegisterKey = (artworkId: string) => `artwork:${tokenIdFor(a
 export function buildTransferWrite(orderItemId: string, artworkId: string, buyerWallet: string): OutboxWrite {
   const payload = { tokenId: tokenIdFor(artworkId), to: buyerWallet };
   ownershipTransferPayload.parse(payload);
-  return { idempotencyKey: `transfer:${orderItemId}`, kind: "ownership_transfer", payload };
+  return { idempotencyKey: `transfer:${orderItemId}`, kind: "ownership_transfer", payload, dependsOn: [artworkRegisterKey(artworkId)] };
 }
 
 /** Lazy mint: queued by whichever needs the artwork on chain first (a sale or an NFC bind); the key makes the second one a no-op. */
@@ -97,7 +99,8 @@ export function buildNfcBindWrite(artworkId: string, tagUid: string, hashKey: st
   const tokenId = tokenIdFor(artworkId);
   const payload = { tokenId, nfcTagUidHash: nfcUidCommitment(tagUid, hashKey) };
   nfcBindPayload.parse(payload);
-  return { idempotencyKey: `nfc:${tokenId}:${payload.nfcTagUidHash}`, kind: "nfc_bind", payload };
+  // bindNfcTag reverts UnknownArtwork until the register lands: wait for it (0106) instead of burning attempts.
+  return { idempotencyKey: `nfc:${tokenId}:${payload.nfcTagUidHash}`, kind: "nfc_bind", payload, dependsOn: [artworkRegisterKey(artworkId)] };
 }
 
 /** Register the artwork (first sale) then record its settlement. Validated against the same schemas the worker uses. */
@@ -114,6 +117,7 @@ export function buildSaleChainWrites(item: SaleItem, royaltyBps: number): Outbox
   settlementPayload.parse(settlement);
   return [
     buildRegisterWrite(item.artworkId, item.sellerId, item.title, royaltyBps),
-    { idempotencyKey: `sale:${settlement.saleId}`, kind: "settlement", payload: settlement },
+    // recordSettlement reverts UnknownArtwork until the register lands: wait for it instead of burning attempts.
+    { idempotencyKey: `sale:${settlement.saleId}`, kind: "settlement", payload: settlement, dependsOn: [artworkRegisterKey(item.artworkId)] },
   ];
 }

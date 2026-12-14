@@ -1,5 +1,6 @@
 "use server";
 
+import { enqueueEndChainWrite, enqueueEndForLiveSlots, enqueueSlotStateChainWrite, liveBookingOnSlot } from "@/features/blockchain/wall-chain-enqueue";
 import { z } from "zod";
 
 import { updateTag } from "next/cache";
@@ -80,6 +81,14 @@ export async function transitionSlot(
          where id = $1`,
         [slotId, to]
       );
+
+      // §15 chain record, queued in this transaction: a live work coming down
+      // ends its on-chain exhibition; a service move toggles the slot.
+      if (slot.state === "live" && to === "ended") {
+        const bookingId = await liveBookingOnSlot(client, slotId);
+        if (bookingId) await enqueueEndChainWrite(client, bookingId, slotId);
+      }
+      await enqueueSlotStateChainWrite(client, slotId, slot.state, to, slot.version + 1);
 
       await recordAuditIn(client, {
         actor,
@@ -202,6 +211,10 @@ export async function forceRelease(
           );
         }
 
+        // §15: every slot of this booking that is live on the wall ends its
+        // on-chain exhibition (the record stays, rule 30). Queued in this transaction.
+        await enqueueEndForLiveSlots(client, affected.id);
+
         // Anything else the booking was holding goes back too — releasing one
         // slot of a five-slot booking and leaving four in limbo helps nobody.
         await client.query(
@@ -301,8 +314,8 @@ export async function setSlotServiceState(
     );
 
     await inTransaction(async (client) => {
-      const current = await client.query<{ state: SlotState; label: string }>(
-        `select state, label from pw_slots where id = $1 for update`,
+      const current = await client.query<{ state: SlotState; label: string; version: number }>(
+        `select state, label, version from pw_slots where id = $1 for update`,
         [slotId]
       );
       if (current.rowCount === 0) throw new PreconditionError("No such slot.");
@@ -322,6 +335,9 @@ export async function setSlotServiceState(
          where id = $1`,
         [slotId, to]
       );
+
+      // §15: a slot registered on chain is marked out of service (or back) there too.
+      await enqueueSlotStateChainWrite(client, slotId, slot.state, to, Number(slot.version) + 1);
 
       await recordAuditIn(client, {
         actor,

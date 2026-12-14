@@ -29,8 +29,12 @@ export interface OutboxRow {
 }
 
 export interface OutboxStore {
-  /** Take up to `limit` pending rows due at `now` (stale claims included). */
-  claimDue(now: Date, limit: number): Promise<OutboxRow[]>;
+  /**
+   * Take up to `limit` pending rows due at `now` (stale claims included),
+   * skipping rows whose prerequisite (depends_on) is not yet confirmed and,
+   * when `kinds` is given, rows of any other kind.
+   */
+  claimDue(now: Date, limit: number, kinds?: readonly string[]): Promise<OutboxRow[]>;
   listSubmitted(limit: number): Promise<OutboxRow[]>;
   markSubmitted(id: string, txHash: string, now: Date): Promise<void>;
   markConfirmed(id: string, now: Date, blockNumber: number | null): Promise<void>;
@@ -102,6 +106,8 @@ export interface OutboxOptions {
   /** A submitted row with no receipt for this long is treated as dropped and re-queued. */
   lostAfterMs: number;
   batch: number;
+  /** Only claim rows of these kinds (the ones whose contracts are configured). All kinds when unset. */
+  kinds?: readonly string[];
 }
 
 export const DEFAULT_OUTBOX_OPTIONS: OutboxOptions = {
@@ -140,7 +146,7 @@ export async function runOutbox(
   const r: OutboxRunResult = { submitted: 0, confirmed: 0, retried: 0, dead: 0, requeued: 0, capped: 0, waiting: 0, mismatches: [] };
 
   // 1. Submit what is due.
-  for (const row of await store.claimDue(now, o.batch)) {
+  for (const row of await store.claimDue(now, o.batch, o.kinds)) {
     try {
       const txHash = await chain.submit(row);
       await store.markSubmitted(row.id, txHash, now);
