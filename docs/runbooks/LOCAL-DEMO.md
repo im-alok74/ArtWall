@@ -134,7 +134,7 @@ Sign in as `artist.a4@artwall.test` (or sign up a new account and choose
 |---|---|---|---|
 | Profile | `/studio/onboarding`, `/studio/settings` | Edit, then Publish profile | Public at `/artist/<handle>` |
 | Identity (KYC) *(branch feat/artist-kyc-submission)* | `/studio/settings` > Identity verification | Choose document, upload a photo, Send for review | Status "with our team for review"; appears in the admin identity queue (step 5) |
-| Upload artwork | `/studio/artworks/new` | Image, title, price (Rs 500 to Rs 50,00,000), Public | Listed on `/discover` |
+| Upload artwork | `/studio/artworks/new` | Image, title, price (Rs 500 to Rs 50,00,000), Public | Listed on `/discover`. Needs Cloudinary keys in `apps/web/.env`; without them the page says "Uploads aren't available right now" |
 | Certificate | `/studio/certificates` | Pick the work, tier (COA-0 to COA-3), Issue | `/verify/<hash>` page, PDF download |
 | Link wallet | `/studio/certificates` top panel | Connect the artist test wallet, sign the message | Wallet stored on the profile |
 | Mint the certificate *(branch fix/mint-from-studio)* | same card | Prepare to mint on-chain, then Mint, approve in the wallet | **On-chain:** `ArtwallCOA` mints an ERC-721 to the artist wallet (tokenURI carries the metadata). Card shows "Anchored on Local test chain (Anvil)". The work now counts as blockchain anchored |
@@ -168,7 +168,8 @@ Sign in as `buyer.first@artwall.test`.
 | Grant a Wall Manager *(branch feat/wall-manager-grant)* | admin.wallnetwork | same page, pick a venue > Venue team | Grant by email; the manager gets that venue only |
 | Run the venue | wall.manager | `/wall-manager` | Venue details, listing on `/walls`, wall sizes, slot prices |
 | Book a wall slot | any artist | `/physical-wall/book` | Reserve, then pay at `/physical-wall/bookings` (or an admin marks it paid at `/physical-wall/admin/bookings`) |
-| Install and go live *(admins: branch fix/admin-takeover-staff-tools)* | admin / staff | `/physical-wall/ops` | Receive, checklist, Verify and go live; the slot QR opens the artwork at `/q/<token>` |
+| Sign and pick an install window | the artist | `/physical-wall/bookings` | Read and sign, Book this window, Show my code, Open my code (the QR page; its last path segment is the booking code) |
+| Install and go live *(admins: branch fix/admin-takeover-staff-tools)* | admin / staff | `/physical-wall/ops` | Receive the work, tick the checklist, Save, paste the artist's booking code, Verify and go live. Without that branch an admin must click **View site** in the admin menu first, or the page redirects to `/physical-wall/admin` |
 | 3D placement *(same branch for admins)* | admin.super | `/virtual/<id>` | Place an artwork on a virtual slot |
 
 ### 5. Admin
