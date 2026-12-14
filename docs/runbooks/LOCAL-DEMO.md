@@ -140,7 +140,7 @@ Sign in as `artist.a4@artwall.test` (or sign up a new account and choose
 | Mint the certificate *(branch fix/mint-from-studio)* | same card | Prepare to mint on-chain, then Mint, approve in the wallet | **On-chain:** `ArtwallCOA` mints an ERC-721 to the artist wallet (tokenURI carries the metadata). Card shows "Anchored on Local test chain (Anvil)". The work now counts as blockchain anchored |
 | Tag (QR) | `/studio/tags` | Create tag, bind to the work, print the QR | Scanning `/tag/<uid>` opens the artwork |
 | Exhibition, online *(branch fix/studio-exhibition-kind-and-end)* | `/studio/exhibitions` | Kind: Online, add works, Publish | Public on `/exhibitions` |
-| Exhibition, physical | same | Kind: On a physical wall | Publish is allowed only when every work is identity-verified, tag-bound and anchored (Bible rules 17-18); the card says what is missing |
+| Exhibition, physical | same | Kind: On a physical wall | Publish is allowed only when every work is identity-verified, tag-bound and anchored (Bible rules 17-18); the card says what is missing. For the demo, `seed_art_path4` and `seed_art_path5` (artist.a4) pass. Publishing directly skips venue review and puts the show on no wall; use Submit for venue review to show the full path |
 | End exhibition *(same branch)* | same | End exhibition | Works come off display and can be sold again |
 | Send a physical show for venue review *(branch feat/exhibition-review-queue)* | same | Kind: On a physical wall, add works, Submit for venue review | Status "submitted"; it waits in the admin Exhibitions queue (step 5). Withdraw is there until a reviewer picks it up. If a reviewer asks for changes, their note shows on the card and Resubmit sends it back |
 | Orders | `/studio/orders` | Accept, Mark shipped | Buyer sees the update |
@@ -164,7 +164,7 @@ Sign in as `buyer.first@artwall.test`.
 | Register a venue *(branch feat/venue-owner)* | any signed-in user (sign up a new one to show it fresh) | `/walls` > List your walls, or `/venue/register` | Business, venue, kind of place, city, plan (Basic free, Pro, Enterprise). They become the Venue Owner; the venue starts unlisted |
 | Owner dashboard *(same branch)* | the new owner | `/venue/<id>` (from `/venue`) | Plan and counts, Add wall, Add slot per wall, what is live on each slot, and Your team: add a Wall Manager or Wall Consultant by email |
 | Build the venue tree | admin.wallnetwork | `/physical-wall/admin/wallos` | Organization > venue > building > floor > room > wall > slot |
-| Print a slot QR label *(branch feat/slot-qr)* | admin.wallnetwork | same page, a slot > QR label | Printable label for that slot; it never expires, so it stays on the wall between shows |
+| Print a slot QR label *(branch feat/slot-qr)* | admin.wallnetwork | same page, a slot > QR label | Printable label for that slot; it never expires, so it stays on the wall between shows. The seed's own slot codes are unsigned, so open the label page before scanning: it swaps in a signed code |
 | Grant a Wall Manager *(branch feat/wall-manager-grant)* | admin.wallnetwork | same page, pick a venue > Venue team | Grant by email; the manager gets that venue only |
 | Run the venue | wall.manager | `/wall-manager` | Venue details, listing on `/walls`, wall sizes, slot prices |
 | Book a wall slot | any artist | `/physical-wall/book` | Reserve, then pay at `/physical-wall/bookings` (or an admin marks it paid at `/physical-wall/admin/bookings`) |
@@ -183,9 +183,24 @@ Sign in as `admin.super@artwall.test`: every admin page is open to the Super Adm
 | Exhibition approval *(branch feat/exhibition-review-queue)* | `/physical-wall/admin/exhibitions` | Review the submitted show (Approve, Ask for changes, Reject, with a note), then Schedule on a slot, Start installing, Publish. Publish checks every work again; two live shows on one slot are refused |
 | Moderation | `/physical-wall/admin/moderation` | Hide UGC, block an artwork |
 | Orders and payouts | `/physical-wall/admin/orders` | Mark delivered, refund, mark payout paid |
-| Ledger, revenue, audit | `/physical-wall/admin/ledger`, `/revenue`, `/audit` | Double-entry ledger, CSV export, every privileged action |
+| Ledger, revenue, audit *(audit: branch fix/admin-audit-log-page)* | `/physical-wall/admin/ledger`, `/revenue`, `/audit` | Double-entry ledger, CSV export, every privileged action. On `main` the audit page fails to load; the branch fixes it |
 | Roles | `/physical-wall/admin/roles` | Grant one of the 8 admin roles by email |
 | Blockchain | `/physical-wall/admin/console/blockchain-admin` and `/chain` | Merkle roots, chain-write queue and retry, indexer cursor |
+
+## Checked without the laptop (12 Dec)
+
+The merged branches were run on a cloud machine with real sign-in (Supabase
+Auth on its own, no Docker) and a seeded database, and every route and flow
+was driven over HTTP: 191 checks passed. That covers every page for visitor,
+artist, buyer, Wall Manager and Super Admin; sign-up and sign-in; KYC submit
+and approve; certificate issue and prepare-for-mint; QR tag scan; online show
+create, publish, end; the venue review path onto a slot and its QR; venue
+owner registration, walls, slots and team; wall booking, offline payment,
+agreement, install window, receive, checklist and go-live; cart, inquiry,
+confirm delivery; curator apply and approve; moderation; role grants; and the
+cron jobs. Not covered there, so still for the laptop: anything on the chain
+(minting, sale settlement, the indexer), image uploads (Cloudinary keys),
+checkout payment (Razorpay test keys) and how the pages look in a browser.
 
 ## Not in the demo yet
 
