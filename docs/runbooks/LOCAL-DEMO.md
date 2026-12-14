@@ -56,8 +56,9 @@ demo:
 
 - The first run builds the app once with webpack, Node heap capped at 1.5 GB
   and one page-generation worker. It takes 2 to 3 minutes and peaked at about
-  3 GB in a test on a Linux machine. It runs **before** Docker's services
-  start, so the two never compete. Close the browser while it builds.
+  3 GB in a test on a Linux machine; on the Windows demo laptop it took about
+  12 minutes, so build the day before. It needs the database, so Supabase
+  starts first. Close the browser while it builds.
 - After that it runs `next start`, which stayed at about 190 MB after loading
   the main pages. Later runs skip the build unless the code or the demo
   settings changed (`pnpm demo:start --rebuild` forces one).
