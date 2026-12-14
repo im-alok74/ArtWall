@@ -108,6 +108,8 @@ async function main() {
     MINT_SIGNER_PRIVATE_KEY: ANVIL_ACCOUNTS.anchorAndMintSigner.key,
     MINT_REQUIRED_CONFIRMATIONS: "1",
     CHAIN_OUTBOX_ENABLED: "true",
+    // Binding an NFC tag HMACs its UID with this before writing it on chain.
+    CHAIN_NFC_HASH_KEY: keep("CHAIN_NFC_HASH_KEY") ?? randomBytes(32).toString("hex"),
     CHAIN_INDEX_START_BLOCK: keep("CHAIN_INDEX_START_BLOCK") ?? String(Math.max(0, startBlock - 50)),
     CHAIN_DEFAULT_ROYALTY_BPS: "1000",
     NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID: realEnv.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID || "local-demo-injected-wallets-only",

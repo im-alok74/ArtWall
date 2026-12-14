@@ -75,13 +75,17 @@ export function fail(message) {
   process.exit(1);
 }
 
+// Only pnpm is a .cmd file that Windows has to run through a shell. A shell also
+// joins the arguments unquoted, so a path with a space ("All projects") breaks.
+const needsShell = (cmd) => process.platform === "win32" && cmd === "pnpm";
+
 /** Run a command, inherit output, throw on failure. */
 export function run(cmd, args, opts = {}) {
   const res = spawnSync(cmd, args, {
     stdio: opts.capture ? ["ignore", "pipe", "pipe"] : "inherit",
     cwd: opts.cwd ?? ROOT,
     env: { ...process.env, ...(opts.env ?? {}) },
-    shell: process.platform === "win32",
+    shell: needsShell(cmd),
     encoding: "utf8",
   });
   if (res.status !== 0 && !opts.allowFail) {
@@ -92,7 +96,7 @@ export function run(cmd, args, opts = {}) {
 }
 
 export function has(cmd, args = ["--version"]) {
-  const res = spawnSync(cmd, args, { stdio: "ignore", shell: process.platform === "win32" });
+  const res = spawnSync(cmd, args, { stdio: "ignore", shell: needsShell(cmd) });
   return res.status === 0;
 }
 
@@ -104,7 +108,7 @@ export function startDetached(cmd, args, logFile, opts = {}) {
     env: { ...process.env, ...(opts.env ?? {}) },
     detached: true,
     stdio: ["ignore", out, out],
-    shell: process.platform === "win32",
+    shell: needsShell(cmd),
     windowsHide: true,
   });
   child.unref();
