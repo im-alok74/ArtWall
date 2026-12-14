@@ -16,6 +16,7 @@ export const dynamic = "force-dynamic";
 const BASE = "/physical-wall/admin/console/blockchain-admin";
 const LINKS = [
   { href: `${BASE}/chain`, label: "Chain writes", note: "Queue health, indexer position, and Retry for dead writes." },
+  { href: `${BASE}/royalties`, label: "Royalties", note: "Approve or reject royalty change requests (up to 10%)." },
   { href: `${BASE}/ipfs`, label: "IPFS pins & mint state", note: "Recorded CIDs and mint health per certificate." },
   { href: `${BASE}/nfc`, label: "NFC & QR tags", note: "Binding lifecycle and scan counters." },
   { href: `${BASE}/escrow`, label: "Escrow", note: "Wall-booking holds only; no artwork-sale escrow exists yet." },

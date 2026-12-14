@@ -32,6 +32,7 @@ interface CommitmentRow {
   id: string;
   token_id: string | null;
   wallet_address: string | null;
+  royalty_receiver: string | null;
   metadata_hash: string | null;
   erc2981_royalty_bps: number;
 }
@@ -42,7 +43,7 @@ export async function committedRegisterWrite(
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): Promise<OutboxWrite | null> {
   const rows = (await query(
-    `select id, token_id, wallet_address, metadata_hash, erc2981_royalty_bps
+    `select id, token_id, wallet_address, coalesce(royalty_receiver, wallet_address) as royalty_receiver, metadata_hash, erc2981_royalty_bps
        from mint_commitments
       where artwork_id = $1 and leaf_version = 2
       order by created_at limit 1`,
@@ -63,7 +64,7 @@ export async function committedRegisterWrite(
     owner: c.wallet_address,
     metadataHash: c.metadata_hash,
     nfcTagUidHash: ZERO_BYTES32,
-    royaltyReceiver: c.wallet_address,
+    royaltyReceiver: c.royalty_receiver ?? c.wallet_address,
     royaltyBps: Number(c.erc2981_royalty_bps),
   };
   artworkRegisterPayload.parse(payload);
@@ -80,13 +81,13 @@ export async function resolveRegisterProof(ref: unknown): Promise<z.infer<typeof
   const { commitmentId } = artworkRegisterProofRef.parse(ref);
   const sql = getSql();
   const rows = (await sql.query(
-    `select c.token_id, c.wallet_address, c.metadata_hash, c.erc2981_royalty_bps, c.leaf_hash, c.merkle_proof,
+    `select c.token_id, c.wallet_address, coalesce(c.royalty_receiver, c.wallet_address) as royalty_receiver, c.metadata_hash, c.erc2981_royalty_bps, c.leaf_hash, c.merkle_proof,
             r.status as root_status, r.anchor_target, r.day_index, r.root_hash
        from mint_commitments c left join merkle_roots r on r.id = c.merkle_root_id
       where c.id = $1`,
     [commitmentId],
   )) as {
-    token_id: string; wallet_address: string; metadata_hash: string; erc2981_royalty_bps: number; leaf_hash: string;
+    token_id: string; wallet_address: string; royalty_receiver: string; metadata_hash: string; erc2981_royalty_bps: number; leaf_hash: string;
     merkle_proof: string[] | null; root_status: string | null; anchor_target: string | null; day_index: string | null; root_hash: string | null;
   }[];
   const c = rows[0];
@@ -100,7 +101,7 @@ export async function resolveRegisterProof(ref: unknown): Promise<z.infer<typeof
     owner: c.wallet_address,
     metadataHash: c.metadata_hash,
     nfcTagUidHash: ZERO_BYTES32,
-    royaltyReceiver: c.wallet_address,
+    royaltyReceiver: c.royalty_receiver,
     royaltyBps: Number(c.erc2981_royalty_bps),
     dayIndex: String(c.day_index),
     proof: c.merkle_proof,
@@ -111,7 +112,7 @@ export async function resolveRegisterProof(ref: unknown): Promise<z.infer<typeof
     owner: c.wallet_address,
     metadataHash: c.metadata_hash,
     nfcTagUidHash: ZERO_BYTES32,
-    royaltyReceiver: c.wallet_address,
+    royaltyReceiver: c.royalty_receiver,
     royaltyBps: Number(c.erc2981_royalty_bps),
   });
   if (leaf.toLowerCase() !== c.leaf_hash.toLowerCase()) throw new Error(`commitment ${commitmentId}: stored leaf does not match its fields`);

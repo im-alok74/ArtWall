@@ -5,6 +5,7 @@ import type { PoolClient } from "pg";
 import { enqueueChainWrite } from "@/features/blockchain/outbox-store";
 import { buildNfcBindWrite, buildRegisterWrite, buildSaleChainWrites, buildTransferWrite, tokenIdFor, type SaleItem } from "@/features/blockchain/sale-chain";
 import { committedRegisterWrite } from "@/features/blockchain/lazy-mint-register";
+import { royaltyForRegistration } from "@/features/royalty/store";
 
 /** Off by default: nothing is queued (and chain_outbox, migration 0090, is not touched) until this is "true". */
 export const chainOutboxEnabled = () => process.env.CHAIN_OUTBOX_ENABLED === "true";
@@ -28,7 +29,8 @@ export async function enqueueNfcBindChainWrites(client: PoolClient, artworkId: s
   // §14: an artwork the artist committed to registers with the committed values (and proof),
   // as the sale and go-live paths do; otherwise with pseudonym defaults.
   const committed = await committedRegisterWrite(query, artworkId);
-  await enqueueChainWrite(query, committed ?? buildRegisterWrite(artworkId, rows[0].userId, rows[0].title, defaultRoyaltyBps()));
+  const royalty = await royaltyForRegistration(query, artworkId, defaultRoyaltyBps());
+  await enqueueChainWrite(query, committed ?? buildRegisterWrite(artworkId, rows[0].userId, rows[0].title, royalty.royaltyBps, royalty.receiverAddress));
   await enqueueChainWrite(query, bind);
   return other.length ? bind.idempotencyKey : null;
 }
@@ -69,7 +71,9 @@ export async function enqueueSaleChainWrites(client: PoolClient, sellerOrderId: 
     };
     // §14: an artwork the artist committed to registers with the committed values (and proof), not pseudonym defaults.
     const committed = await committedRegisterWrite(query, r.artwork_id);
-    for (const w of buildSaleChainWrites(item, royaltyBps)) {
+    // 0110: an admin-approved royalty for this artwork, else the default.
+    const royalty = await royaltyForRegistration(query, r.artwork_id, royaltyBps);
+    for (const w of buildSaleChainWrites(item, royalty.royaltyBps, royalty.receiverAddress)) {
       await enqueueChainWrite(query, w.kind === "artwork_register" && committed ? committed : w);
       n++;
     }
