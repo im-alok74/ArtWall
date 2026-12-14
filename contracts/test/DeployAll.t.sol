@@ -58,4 +58,36 @@ contract DeployAllTest is Test {
         vm.expectRevert(bytes("zero address"));
         script.deployAll(deployer, address(0), operator, anchor, signer, 0);
     }
+
+    /// Contracts that bump wall counters hold RECORDER_ROLE only, and the
+    /// operator's hot key holds neither recorder nor anything it should not.
+    function test_wallRecorderWiring() public view {
+        bytes32 recorder = d.wall.RECORDER_ROLE();
+        bytes32 op = d.wall.OPERATOR_ROLE();
+        assertTrue(d.wall.hasRole(recorder, address(d.exhibition)));
+        assertTrue(d.wall.hasRole(recorder, address(d.revenue)));
+        assertFalse(d.wall.hasRole(op, address(d.exhibition)));
+        assertFalse(d.wall.hasRole(op, address(d.revenue)));
+        assertFalse(d.wall.hasRole(recorder, operator));
+    }
+
+    /// §118: every proxied contract starts with a nonzero daily write cap.
+    function test_dailyWriteCapSetOnEveryContract() public view {
+        ArtwallUpgradeable[5] memory all = [
+            ArtwallUpgradeable(address(d.artwork)),
+            ArtwallUpgradeable(address(d.wall)),
+            ArtwallUpgradeable(address(d.merkle)),
+            ArtwallUpgradeable(address(d.revenue)),
+            ArtwallUpgradeable(address(d.exhibition))
+        ];
+        for (uint256 i = 0; i < 5; i++) {
+            assertEq(all[i].dailyWriteCap(), script.dailyWriteCap());
+            assertGt(all[i].dailyWriteCap(), 0);
+        }
+    }
+
+    /// linkCoa accepts certificates only from the COA this deploy created.
+    function test_allowedCoaIsTheDeployedCoa() public view {
+        assertEq(d.artwork.allowedCoa(), address(d.coa));
+    }
 }

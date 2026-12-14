@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   AlreadyAppliedError,
+  DailyCapReachedError,
+  nextUtcMidnight,
   backoffMs,
   runOutbox,
   type OutboxChain,
@@ -104,6 +106,16 @@ describe("failures lose nothing", () => {
     expect(s.get("a").status).toBe("confirmed");
   });
 
+  it("an already-applied write that differs on chain is confirmed and reported", async () => {
+    const s = new MemStore();
+    s.add("a");
+    const c = chain({ submit: async () => { throw new AlreadyAppliedError(undefined, "registered to 0xb, commitment says 0xa"); } });
+    const res = await runOutbox(s, c, later(1000));
+    expect(res.confirmed).toBe(1);
+    expect(s.get("a").status).toBe("confirmed");
+    expect(res.mismatches).toEqual([{ key: s.get("a").idempotencyKey, message: "registered to 0xb, commitment says 0xa" }]);
+  });
+
   it("reverted tx is dead-lettered, not retried forever", async () => {
     const s = new MemStore();
     s.add("a", { status: "submitted", txHash: "0xbad", submittedAt: T0 });
@@ -140,5 +152,64 @@ describe("backoffMs", () => {
     expect(backoffMs(2)).toBe(60_000);
     expect(backoffMs(3)).toBe(120_000);
     expect(backoffMs(20)).toBe(3_600_000);
+  });
+});
+
+describe("daily write cap (§118)", () => {
+  it("defers to just after 00:00 UTC without counting an attempt", async () => {
+    const s = new MemStore();
+    s.add("a", { attempts: 2 });
+    const capped = chain({ submit: async () => { throw new DailyCapReachedError(); } });
+
+    const res = await runOutbox(s, capped, T0, { maxAttempts: 3 });
+    expect(res.capped).toBe(1);
+    expect(res.dead).toBe(0);
+    expect(s.get("a").status).toBe("pending");
+    expect(s.get("a").attempts).toBe(2); // unchanged, even one short of maxAttempts
+    expect(s.get("a").nextAttemptAt.toISOString()).toBe("2026-12-09T00:01:00.000Z");
+
+    // Many capped runs in a row still never dead-letter it.
+    for (let i = 0; i < 10; i++) await runOutbox(s, capped, later(i * 60_000), { maxAttempts: 3 });
+    expect(s.get("a").status).toBe("pending");
+    expect(s.get("a").attempts).toBe(2);
+
+    // After midnight the write goes through.
+    const ok = chain();
+    expect((await runOutbox(s, ok, new Date("2026-12-09T00:02:00Z"))).submitted).toBe(1);
+    expect(s.get("a").status).toBe("submitted");
+  });
+
+  it("nextUtcMidnight rolls over month and year ends", () => {
+    expect(nextUtcMidnight(new Date("2026-12-31T23:59:59Z")).toISOString()).toBe("2027-01-01T00:01:00.000Z");
+    expect(nextUtcMidnight(new Date("2026-02-28T05:00:00Z")).toISOString()).toBe("2026-03-01T00:01:00.000Z");
+  });
+});
+
+describe("not ready yet", () => {
+  it("waits without spending an attempt, however often it is tried", async () => {
+    const { NotReadyError } = await import("@/features/blockchain/outbox-core");
+    const s = new MemStore();
+    s.add("a");
+    const waiting = chain({ submit: async () => { throw new NotReadyError("root not anchored yet", 3_600_000); } });
+    const res = await runOutbox(s, waiting, T0, { maxAttempts: 2 });
+    expect(res.waiting).toBe(1);
+    expect(s.get("a")).toMatchObject({ status: "pending", attempts: 0, nextAttemptAt: later(3_600_000) });
+    for (let i = 1; i <= 5; i++) await runOutbox(s, waiting, later(i * 3_600_000), { maxAttempts: 2 });
+    expect(s.get("a")).toMatchObject({ status: "pending", attempts: 0 });
+  });
+});
+
+describe("claim filters", () => {
+  it("passes the configured kinds to the store", async () => {
+    const s = new MemStore();
+    const seen: (readonly string[] | undefined)[] = [];
+    const orig = s.claimDue.bind(s);
+    s.claimDue = async (now: Date, limit: number, kinds?: readonly string[]) => {
+      seen.push(kinds);
+      return orig(now, limit);
+    };
+    await runOutbox(s, chain(), T0, { kinds: ["settlement"] });
+    await runOutbox(s, chain(), T0);
+    expect(seen).toEqual([["settlement"], undefined]);
   });
 });

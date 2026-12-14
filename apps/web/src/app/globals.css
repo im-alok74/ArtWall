@@ -729,6 +729,28 @@ body:has(.studio-shell) footer {
 .bg-studio-accent {
   background-color: var(--studio-accent);
 }
+
+/* Studio colour utilities that were used in markup but never defined, so
+   `bg-studio-ink text-white` rendered white-on-white. @utility keeps hover:/
+   focus: variants working. */
+@utility bg-studio-ink {
+  background-color: var(--studio-ink);
+}
+@utility bg-studio-bg {
+  background-color: var(--studio-bg);
+}
+@utility bg-studio-muted {
+  background-color: var(--studio-muted);
+}
+@utility text-studio-surface {
+  color: var(--studio-surface);
+}
+@utility border-studio-accent {
+  border-color: var(--studio-accent);
+}
+@utility border-studio-ink {
+  border-color: var(--studio-ink);
+}
 @media (min-width: 768px) {
   .studio-sidebar {
     transform: translateX(0);

@@ -7,6 +7,7 @@ import {
   jsonb,
   pgTable,
   primaryKey,
+  smallint,
   text,
   timestamp,
 } from "drizzle-orm/pg-core";
@@ -157,13 +158,23 @@ export const artworks = pgTable("artworks", {
    *            is anchored in the daily Merkle root and only materialises on a
    *            trigger (first sale, NFC binding, exhibition placement, artist
    *            request, secondary listing)
-   *   polygon  Rs.499 Polygon zkEVM certificate — immediate, not tradeable
+   *   polygon  Rs.499 on-chain certificate — immediate, not tradeable. The value
+   *            keeps its old name; Polygon zkEVM was sunset (3 July 2026) and the
+   *            certificate is recorded on Base like everything else
    *   base_nft Rs.299 Base L2 ERC-721 — immediate and tradeable
    *
    * On the artwork, not the certificate: the path is a property of the work,
    * which can accumulate several certificate versions along one path.
    */
   certificationPath: text("certification_path").notNull().default("lazy"),
+  /** Artist-stated facts (0101), all optional. edition_number needs edition_size and stays within it. */
+  weightGrams: integer("weight_grams"),
+  condition: text("condition").$type<"new" | "excellent" | "good" | "fair">(),
+  editionSize: integer("edition_size"),
+  editionNumber: integer("edition_number"),
+  isSigned: boolean("is_signed").notNull().default(false),
+  /** 0102: false = the artist does not want this work exhibited (shows, virtual walls). */
+  exhibitionOptIn: boolean("exhibition_opt_in").notNull().default(true),
   // search_tsv: generated tsvector owned by Postgres (0018), deliberately not
   // modelled so select() on artworks doesn't ship it. Query it in raw SQL.
   createdAt: timestamp("createdAt").notNull().defaultNow(),
@@ -735,6 +746,10 @@ export const pwAuditLog = pgTable("pw_audit_log", {
   at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
   /** SEC-2.11 (0044): the caller's IP, when written from a request context. */
   actorIp: text("actor_ip"),
+  /** 0099: the caller's user agent, when written from a request context. */
+  userAgent: text("user_agent"),
+  /** 0099: a written reason, required for destructive staff actions. */
+  justification: text("justification"),
 });
 
 /* ── Production readiness (migration 0009) ──────────────────────────────────── */
@@ -983,7 +998,22 @@ export const provenanceEvents = pgTable("provenance_events", {
 export const chainIndexCursor = pgTable("chain_index_cursor", {
   name: text("name").primaryKey(),
   lastBlock: bigint("last_block", { mode: "number" }).notNull(),
+  lastHash: text("last_hash"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// 0112: role, pause, upgrade, cap and wiring changes read from every contract.
+// Unique on (tx_hash, log_index) in the migration.
+export const chainSecurityEvents = pgTable("chain_security_events", {
+  id: text("id").primaryKey(),
+  contract: text("contract").notNull(),
+  address: text("address").notNull(),
+  eventName: text("event_name").notNull(),
+  args: jsonb("args").notNull().default({}),
+  txHash: text("tx_hash").notNull(),
+  logIndex: integer("log_index").notNull(),
+  blockNumber: bigint("block_number", { mode: "number" }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 /** Transactional outbox for on-chain writes (migration 0090). */
@@ -992,6 +1022,8 @@ export const chainOutbox = pgTable("chain_outbox", {
   idempotencyKey: text("idempotency_key").notNull().unique(),
   kind: text("kind").notNull(),
   payload: jsonb("payload").notNull(),
+  /** 0106: idempotency keys of rows that must be confirmed before this one is claimed. */
+  dependsOn: text("depends_on").array(),
   status: text("status").notNull().default("pending"),
   attempts: integer("attempts").notNull().default(0),
   nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
@@ -1013,6 +1045,10 @@ export const merkleRoots = pgTable("merkle_roots", {
   blockNumber: bigint("block_number", { mode: "number" }),
   leafCount: integer("leaf_count").notNull().default(0),
   status: text("status").notNull().default("pending"),
+  /** UTC day index (timestamp / 86400) the batch is anchored for; required for 'verifier' roots (0105). */
+  dayIndex: bigint("day_index", { mode: "number" }),
+  /** 'verifier' = MerkleVerifier.postRoot (Bible §14 lazy mint); 'coa' = legacy ArtwallCOA.commitRoot. */
+  anchorTarget: text("anchor_target").notNull().default("coa"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -1024,12 +1060,18 @@ export const mintCommitments = pgTable("mint_commitments", {
   leafHash: text("leaf_hash").notNull(),
   walletAddress: text("wallet_address"),
   erc2981RoyaltyBps: integer("erc2981_royalty_bps").notNull().default(400),
+  /** 0110: royalty receiver in the leaf; null on older rows = walletAddress. */
+  royaltyReceiver: text("royalty_receiver"),
   status: text("status").notNull().default("pending"),
   merkleRootId: text("merkle_root_id"),
   tokenId: text("token_id"),
   mintTxHash: text("mint_tx_hash"),
   /** Sibling path to merkle_roots.root_hash (0x bytes32[]), written by the merkle-root cron. */
   merkleProof: jsonb("merkle_proof").$type<string[]>(),
+  /** 1 = legacy leaf (off-chain verify only); 2 = ArtworkRegistry.lazyMintLeaf format (0105). */
+  leafVersion: smallint("leaf_version").notNull().default(1),
+  /** bytes32 metadata commitment the v2 leaf was built with (0x hex). */
+  metadataHash: text("metadata_hash"),
   /** FK -> commission_policy_versions.id (0044): the royalty rates in force. */
   commissionPolicyVersionId: text("commission_policy_version_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -1078,7 +1120,28 @@ export const artworkBlocks = pgTable("artwork_blocks", {
   liftedAt: timestamp("lifted_at", { withTimezone: true }),
 });
 
+/** The artist's declaration accepted at publish (0096). One row per artwork and version; append-only. */
+export const artworkDeclarations = pgTable("artwork_declarations", {
+  id: text("id").primaryKey(),
+  artworkId: text("artwork_id").notNull(),
+  userId: text("user_id"),
+  version: text("version").notNull(),
+  acceptedAt: timestamp("accepted_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** Append-only audit trail of every exhibition lifecycle move (BE-3.08, 0051). */
+/** A visitor report on an artwork, exhibition or profile (0098). Append-only except status. */
+export const contentReports = pgTable("content_reports", {
+  id: text("id").primaryKey(),
+  subjectType: text("subject_type").notNull().$type<"artwork" | "exhibition" | "profile">(),
+  subjectId: text("subject_id").notNull(),
+  reporterUserId: text("reporter_user_id"),
+  reason: text("reason").notNull(),
+  note: text("note"),
+  status: text("status").notNull().default("open"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const exhibitionTransitions = pgTable("exhibition_transitions", {
   id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
   exhibitionId: text("exhibition_id").notNull(),
@@ -1387,6 +1450,8 @@ export const marketplaceSettings = pgTable("marketplace_settings", {
   disputeWindowDays: integer("dispute_window_days").notNull().default(3),
   flatShippingPaise: integer("flat_shipping_paise").notNull().default(25000),
   maxOrderPaise: integer("max_order_paise").notNull().default(200000000),
+  /** 0115: credit payouts to the payee's Rang wallet (1 Rang = ₹1) instead of waiting for a bank payment. */
+  rangPayouts: boolean("rang_payouts").notNull().default(true),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -1435,6 +1500,8 @@ export const sellerOrders = pgTable("seller_orders", {
   totalPaise: integer("total_paise").notNull(),
   platformFeePaise: integer("platform_fee_paise").notNull(),
   curatorFeePaise: integer("curator_fee_paise").notNull().default(0),
+  /** 0114 (§A15): the consigning gallery's commission, held until the certificate transfers. */
+  facilitatorFeePaise: integer("facilitator_fee_paise").notNull().default(0),
   sellerNetPaise: integer("seller_net_paise").notNull(),
   commissionPolicyVersionId: text("commission_policy_version_id").notNull(),
   refundedPaise: integer("refunded_paise").notNull().default(0),
@@ -1468,6 +1535,10 @@ export const orderItems = pgTable("order_items", {
   platformFeePaise: integer("platform_fee_paise").notNull(),
   curatorUserId: text("curator_user_id"),
   curatorFeePaise: integer("curator_fee_paise").notNull().default(0),
+  /** 0114 (§A15): the gallery recorded as facilitator, from the artwork's active consignment at checkout. */
+  facilitatorUserId: text("facilitator_user_id"),
+  consignmentId: text("consignment_id"),
+  facilitatorFeePaise: integer("facilitator_fee_paise").notNull().default(0),
   sellerNetPaise: integer("seller_net_paise").notNull(),
   active: boolean("active").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -1523,10 +1594,81 @@ export const payouts = pgTable("payouts", {
   amountPaise: integer("amount_paise").notNull(),
   status: text("status").notNull().default("owed"),
   utr: text("utr"),
+  /** 0115: 'rang' when credited to the payee's Rang wallet, 'bank' when Finance paid it by bank. */
+  settledVia: text("settled_via"),
   approvedBy: text("approved_by"),
   paidAt: timestamp("paid_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/* ── Gallery commission on certificate transfer (0114, Bible §A15) ─────────── */
+
+/** A gallery (active curator) consigns or represents an artwork; the artist confirms it. */
+export const consignments = pgTable("consignments", {
+  id: text("id").primaryKey(),
+  artworkId: text("artwork_id").notNull(),
+  galleryUserId: text("gallery_user_id").notNull(),
+  artistUserId: text("artist_user_id").notNull(),
+  kind: text("kind").notNull(), // 'consignment' | 'gallery'
+  commissionBps: integer("commission_bps").notNull(),
+  commissionPolicyId: text("commission_policy_id").notNull(),
+  status: text("status").notNull().default("proposed"), // proposed | active | rejected | ended
+  note: text("note"),
+  proposedAt: timestamp("proposed_at", { withTimezone: true }).notNull().defaultNow(),
+  confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+  endedAt: timestamp("ended_at", { withTimezone: true }),
+  endedBy: text("ended_by"),
+});
+
+/** The gallery's commission on one sold work: held at escrow release, paid once the certificate transfers. */
+export const facilitatorCommissions = pgTable("facilitator_commissions", {
+  id: text("id").primaryKey(),
+  orderItemId: text("order_item_id").notNull(),
+  sellerOrderId: text("seller_order_id").notNull(),
+  consignmentId: text("consignment_id").notNull(),
+  facilitatorUserId: text("facilitator_user_id").notNull(),
+  sellerId: text("seller_id").notNull(),
+  amountPaise: integer("amount_paise").notNull(),
+  status: text("status").notNull().default("held"), // held | paid | returned
+  resolvedVia: text("resolved_via"), // transfer | admin
+  resolvedBy: text("resolved_by"),
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  resolutionNote: text("resolution_note"),
+  commissionPolicyVersionId: text("commission_policy_version_id").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/* ── Rang wallet (0115): 1 Rang = ₹1, earned by artists, galleries and curators ── */
+
+export const rangAccounts = pgTable("rang_accounts", {
+  userId: text("user_id").primaryKey(),
+  balancePaise: bigint("balance_paise", { mode: "number" }).notNull().default(0),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Append-only. amount_paise is always positive; direction says which way it moved. */
+export const rangEntries = pgTable("rang_entries", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  direction: text("direction").notNull(), // credit | debit
+  amountPaise: bigint("amount_paise", { mode: "number" }).notNull(),
+  kind: text("kind").notNull(), // earning | withdrawal | withdrawal_reversed | spend | spend_refunded
+  sourceRef: text("source_ref").notNull(),
+  note: text("note"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const rangWithdrawals = pgTable("rang_withdrawals", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  amountPaise: bigint("amount_paise", { mode: "number" }).notNull(),
+  status: text("status").notNull().default("requested"), // requested | paid | rejected
+  utr: text("utr"),
+  decidedBy: text("decided_by"),
+  decidedAt: timestamp("decided_at", { withTimezone: true }),
+  note: text("note"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 /* ── Artwork inquiries (0069) ─────────────────────────────────────────────── */
@@ -1712,6 +1854,8 @@ export const artworkOffers = pgTable("artwork_offers", {
   status: text("status").notNull().default("pending"),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   respondedAt: timestamp("responded_at", { withTimezone: true }),
+  /** 0103: head row only. The checkout that is paying for this accepted offer. */
+  usedOrderId: text("used_order_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -1733,4 +1877,39 @@ export const artworkReviews = pgTable("artwork_reviews", {
   responseAt: timestamp("response_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/* ── Per-artwork royalty (0110) ──────────────────────────────────────────────
+ * An artist asks, a Blockchain Admin approves; the approved value is what the
+ * next on-chain registration uses. Hard cap 1000 bps, same as the contract. */
+
+export const artworkRoyaltyRequests = pgTable("artwork_royalty_requests", {
+  id: text("id").primaryKey(),
+  artworkId: text("artwork_id").notNull(),
+  requestedBy: text("requested_by").notNull(),
+  royaltyBps: integer("royalty_bps").notNull(),
+  receiverAddress: text("receiver_address"),
+  reason: text("reason").notNull(),
+  status: text("status").notNull().default("pending"),
+  reviewedBy: text("reviewed_by"),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  reviewNote: text("review_note"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const artworkRoyalties = pgTable("artwork_royalties", {
+  artworkId: text("artwork_id").primaryKey(),
+  royaltyBps: integer("royalty_bps").notNull(),
+  receiverAddress: text("receiver_address"),
+  requestId: text("request_id").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** 0111: the app's chain pipeline switch (one row). The Safe's pause() stops the contracts themselves. */
+export const chainPipelineState = pgTable("chain_pipeline_state", {
+  id: smallint("id").primaryKey().default(1),
+  paused: boolean("paused").notNull().default(false),
+  reason: text("reason"),
+  changedBy: text("changed_by"),
+  changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
 });

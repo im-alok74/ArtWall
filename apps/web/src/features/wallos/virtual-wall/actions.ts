@@ -16,7 +16,7 @@ import {
   wallosSlots,
 } from "@/lib/db/schema";
 import { recordAudit } from "@/features/physical-wall/audit";
-import { isArtworkBlocked } from "@/features/policy/trust";
+import { isArtworkBlocked, isArtworkOptedOut } from "@/features/policy/trust";
 import {
   getActor,
   hasAdminRole,
@@ -309,6 +309,9 @@ export async function placeArtworkOnSlot(raw: {
     }
     if (await isArtworkBlocked(artwork.id)) {
       throw new PreconditionError("That artwork is blocked and cannot be shown.");
+    }
+    if (await isArtworkOptedOut(artwork.id)) {
+      throw new PreconditionError("The artist has set that artwork to not be exhibited.");
     }
 
     // Invariant 1: one live placement per slot. Checked here for a readable

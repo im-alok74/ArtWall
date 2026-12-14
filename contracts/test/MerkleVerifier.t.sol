@@ -109,6 +109,9 @@ contract MerkleVerifierTest is Test {
 
     function test_rootIsPermanentAndSinglePost() public {
         (bytes32 root, uint64 day) = _post();
+        // Move to the next day so the day itself is valid; the only reason
+        // left to refuse is that this exact root was already posted.
+        vm.warp(block.timestamp + 1 days);
         vm.prank(anchor);
         vm.expectRevert(abi.encodeWithSelector(MerkleVerifier.RootAlreadyPosted.selector, root));
         mv.postRoot(root, day + 1, 4);
@@ -154,5 +157,23 @@ contract MerkleVerifierTest is Test {
         vm.prank(admin);
         mv.pause();
         assertTrue(mv.verifyProof(root, _proofForA(), leafA));
+    }
+
+    /// A leaked anchor key cannot squat on days that have not started, which
+    /// would otherwise block real anchoring for those days forever.
+    function test_rejectsFutureDay() public {
+        uint64 today = mv.currentDayIndex();
+        vm.prank(anchor);
+        vm.expectRevert(abi.encodeWithSelector(MerkleVerifier.FutureDay.selector, today + 1, today));
+        mv.postRoot(_root(), today + 1, 4);
+    }
+
+    /// A missed cron run can still backfill an earlier day.
+    function test_backfillOfPastDayAllowed() public {
+        vm.warp(block.timestamp + 10 days);
+        uint64 yesterday = mv.currentDayIndex() - 1;
+        vm.prank(anchor);
+        mv.postRoot(_root(), yesterday, 4);
+        assertEq(mv.rootOfDay(yesterday), _root());
     }
 }

@@ -13,7 +13,10 @@ describe("chainName", () => {
   it("names the testnets we actually target, so a testnet mint cannot read as mainnet", () => {
     expect(chainName(84532)).toContain("testnet");
     expect(chainName(11155111)).toContain("testnet");
-    expect(chainName(2442)).toContain("testnet");
+  });
+
+  it("does not name the sunset Polygon zkEVM testnet", () => {
+    expect(chainName(2442)).toBe("chain 2442");
   });
 
   it("names mainnets plainly", () => {

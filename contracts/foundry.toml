@@ -21,7 +21,4 @@ depth = 25
 [rpc_endpoints]
 # Phase 0 (2026-12-08): Polygon zkEVM was sunset on 3 July 2026, so ALL seven
 # contracts target Base (Sepolia first). See docs/audits/PHASE0-DECISIONS-INDIA-2026-12-08.md.
-# The polygon_zkevm entries below are dead and kept only until Phase 2 removes them.
-polygon_zkevm = "${POLYGON_ZKEVM_RPC_URL}"
-polygon_zkevm_testnet = "${POLYGON_ZKEVM_TESTNET_RPC_URL}"
 base_sepolia = "${BASE_SEPOLIA_RPC_URL}"

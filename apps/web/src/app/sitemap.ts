@@ -8,23 +8,25 @@ import {
   visibleChildren,
 } from "@/config/nav";
 import { features, siteConfig } from "@/config/site";
+import { notBlocked } from "@/features/marketplace/not-blocked";
 import { db } from "@/lib/db/index";
-import { artistProfiles, artworks } from "@/lib/db/schema";
+import { artistProfiles, artworks, collections, exhibitions } from "@/lib/db/schema";
 
 // Regenerate hourly; otherwise the build-time snapshot never lists new work.
 export const revalidate = 3600;
 
 /**
  * Chunked (PERF-2.08): search engines take at most 50,000 URLs per sitemap.
- * /sitemap/0.xml is the static pages + artists; /sitemap/1.xml onwards are
+ * /sitemap/0.xml is the static pages, artists, published exhibitions and public
+ * collections; /sitemap/1.xml onwards are
  * artworks, 50k each. robots.ts lists every chunk. Each chunk is one bounded
  * query, and the whole thing is cached for an hour (`revalidate`).
- * ponytail: artists stay in chunk 0 (capped at 50k minus the static pages);
- * give them their own chunks if there are ever that many.
+ * ponytail: chunk 0 is capped at 50k in that order (static, artists, exhibitions,
+ * collections); give them their own chunks if there are ever that many.
  */
 const PER_SITEMAP = 50_000;
 
-const publicArtwork = and(eq(artworks.isPublic, true), eq(artistProfiles.published, true));
+const publicArtwork = and(eq(artworks.isPublic, true), eq(artistProfiles.published, true), notBlocked);
 
 // Vercel Preview has no database on purpose (production secrets stay out of PR
 // builds), so with none configured the sitemap lists the static pages only. A
@@ -90,15 +92,36 @@ export default async function sitemap(props?: {
     throw error;
   }
 
-  return [
-    ...staticEntries,
-    ...artists.map((r) => ({
-      url: new URL(`/artist/${r.handle}`, siteConfig.url).toString(),
-      lastModified: r.updatedAt,
-      changeFrequency: "weekly" as const,
-      priority: 0.7,
-    })),
-  ];
+  const entry = (path: string, lastModified: Date) => ({
+    url: new URL(path, siteConfig.url).toString(),
+    lastModified,
+    changeFrequency: "weekly" as const,
+    priority: 0.7,
+  });
+  const entries: MetadataRoute.Sitemap = [...staticEntries, ...artists.map((r) => entry(`/artist/${r.handle}`, r.updatedAt))];
+
+  // Same visibility rules as the public pages: published exhibitions, public collections.
+  try {
+    const shows = await db
+      .select({ id: exhibitions.id, updatedAt: exhibitions.updatedAt })
+      .from(exhibitions)
+      .where(eq(exhibitions.status, "published"))
+      .orderBy(asc(exhibitions.id))
+      .limit(PER_SITEMAP - entries.length);
+    entries.push(...shows.map((r) => entry(`/exhibitions/${r.id}`, r.updatedAt)));
+    const sets = await db
+      .select({ slug: collections.slug, updatedAt: collections.updatedAt })
+      .from(collections)
+      .where(eq(collections.visibility, "public"))
+      .orderBy(asc(collections.slug))
+      .limit(PER_SITEMAP - entries.length);
+    entries.push(...sets.map((r) => entry(`/collections/${r.slug}`, r.updatedAt)));
+  } catch (error) {
+    console.error("[sitemap] could not load exhibitions and collections", error);
+    throw error;
+  }
+
+  return entries;
 }
 
 /**

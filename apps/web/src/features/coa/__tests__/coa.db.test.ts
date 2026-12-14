@@ -2,6 +2,7 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { actAs } from "@/test/db-setup";
 import { makeArtwork, makeProfile, makeUser, purgeTestData, q, tid } from "@/test/fixtures";
+import { artworkRegisterKey } from "@/features/blockchain/sale-chain";
 import {
   addProvenanceEvent,
   createEdition,
@@ -35,6 +36,33 @@ describe("COA / provenance (BE-1.17 – 1.20)", () => {
     const events = await getProvenanceTimeline(cert!.artworkId);
     expect(events.map((e) => e.eventType).sort()).toEqual(["certified", "exhibited"]);
     expect(Object.keys(events[0])).not.toContain("actorId");
+  });
+
+  it("shows a transaction hash to the owner and admins only, never to the public", async () => {
+    const artist = await makeUser();
+    await makeProfile(artist.id, { wallet: WALLET });
+    const art = await makeArtwork(artist.id);
+    actAs(artist);
+    const issued = await issueCertificate(art);
+    if (!issued.ok) throw new Error(issued.error);
+    const { hash } = issued.data;
+    await q(`update coa_certificates set "tokenId" = '7', "txHash" = '0xminttx' where artwork_id = $1`, [art]);
+    await q(`insert into provenance_events (id, artwork_id, event_type, label, tx_hash) values ($1, $2, 'minted', 'Minted', '0xminttx')`, [tid("prov"), art]);
+
+    expect(await verifyCertificateByHash(hash)).toMatchObject({ txHash: "0xminttx", anchored: true, viewerIsOwner: true });
+
+    const admin = await makeUser("admin");
+    for (const viewer of [null, await makeUser()]) {
+      actAs(viewer);
+      expect(await verifyCertificateByHash(hash)).toMatchObject({ txHash: null, anchored: true, tokenId: "7" });
+    }
+    actAs(admin);
+    expect(await verifyCertificateByHash(hash)).toMatchObject({ txHash: "0xminttx" });
+
+    actAs(null);
+    const events = await getProvenanceTimeline(art);
+    expect(events.some((e) => e.anchored)).toBe(true);
+    expect(JSON.stringify(events)).not.toContain("0xminttx");
   });
 
   it("others can't issue for, or add provenance to, an artwork they don't own", async () => {
@@ -89,15 +117,37 @@ describe("COA / provenance (BE-1.17 – 1.20)", () => {
       await q(`update commission_policies set active = true where kind = 'mint_royalty' and id = 'cpol_mint_v1'`);
     }
 
+    // Asking again for the same artwork returns the one commitment (one token per artwork).
+    const again = await createMintCommitment(art3);
+    expect(again.ok).toBe(true);
+    expect(await q(`select 1 from mint_commitments where artwork_id = $1`, [art3])).toHaveLength(1);
+
     // No active policy at all -> refuses rather than minting an undefined royalty.
+    const art4 = await makeArtwork(ok.id);
+    await issueCertificate(art4);
     await q(`update commission_policies set active = false where kind = 'mint_royalty' and active`);
     try {
-      expect(await createMintCommitment(art3)).toMatchObject({
+      expect(await createMintCommitment(art4)).toMatchObject({
         ok: false,
         error: expect.stringMatching(/no active commission policy/i),
       });
     } finally {
       await q(`update commission_policies set active = true where kind = 'mint_royalty' and id = 'cpol_mint_v1'`);
+    }
+
+    // Sold (or NFC-bound) first: the plain registration is queued, so a commitment could
+    // never be redeemed. Refused, and nothing is written.
+    const art5 = await makeArtwork(ok.id);
+    await issueCertificate(art5);
+    const key = artworkRegisterKey(art5);
+    await q(`insert into chain_outbox (id, idempotency_key, kind, payload) values ($1, $2, 'artwork_register', $3)`, [
+      tid("ob"), key, JSON.stringify({ artworkId: art5 }),
+    ]);
+    try {
+      expect(await createMintCommitment(art5)).toMatchObject({ ok: false, error: expect.stringMatching(/already being recorded on chain/i) });
+      expect(await q(`select 1 from mint_commitments where artwork_id = $1`, [art5])).toHaveLength(0);
+    } finally {
+      await q(`delete from chain_outbox where idempotency_key = $1`, [key]);
     }
   });
 

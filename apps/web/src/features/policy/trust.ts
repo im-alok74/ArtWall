@@ -13,7 +13,9 @@ import { computeBindingLevel, computeProvenanceLevel } from "@/features/policy/l
 // "issued" here. Confirmed against 0052's coa_level trigger, which
 // deliberately carries the level forward into "revoked"/"failed" rather than
 // resetting it (docs/architecture/policy-engine.md's "coa_level drift fix").
-const COA_ISSUED_STATUSES = ["issued", "metadata_pinned", "minting", "minted", "failed"] as const;
+// The one definition of "certified": the discover filter and the artwork page use it too.
+export const COA_ISSUED_STATUSES = ["issued", "metadata_pinned", "minting", "minted", "failed"] as const;
+export const isCertifiedStatus = (status: string) => (COA_ISSUED_STATUSES as readonly string[]).includes(status);
 
 /** A live staff block (0092). Not a trust dimension: it overrides all of them. */
 export async function isArtworkBlocked(artworkId: string): Promise<boolean> {
@@ -21,6 +23,16 @@ export async function isArtworkBlocked(artworkId: string): Promise<boolean> {
     .select({ id: artworkBlocks.id })
     .from(artworkBlocks)
     .where(and(eq(artworkBlocks.artworkId, artworkId), isNull(artworkBlocks.liftedAt)))
+    .limit(1);
+  return rows.length > 0;
+}
+
+/** The artist opted this work out of exhibitions (0102). Like a block, it stops adding, publishing and hanging. */
+export async function isArtworkOptedOut(artworkId: string): Promise<boolean> {
+  const rows = await db
+    .select({ id: artworks.id })
+    .from(artworks)
+    .where(and(eq(artworks.id, artworkId), eq(artworks.exhibitionOptIn, false)))
     .limit(1);
   return rows.length > 0;
 }
@@ -153,10 +165,10 @@ export async function loadTrustDimensionLevels(artworkId: string): Promise<Trust
   }>(
     `select
        u.artist_verification_status,
-       (select max(c.coa_level) from coa_certificates c where c.artwork_id = a.id) as coa_level,
-       -- Highest tier reached by any live certificate. A revoked one no longer
-       -- counts as a held COA, unlike coa_level above, which deliberately
-       -- records the mint progress a revoked certificate once reached (0046).
+       -- Level and tier of live certificates only. The coa_level column keeps
+       -- the progress a revoked row once reached (0046); it is not shown.
+       (select max(c.coa_level) from coa_certificates c
+          where c.artwork_id = a.id and c.status <> 'revoked') as coa_level,
        (select max(c.coa_tier) from coa_certificates c
           where c.artwork_id = a.id and c.status <> 'revoked') as coa_tier,
        a.certification_path,

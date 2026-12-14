@@ -12,7 +12,9 @@ import { getProvenanceTimeline } from "@/features/coa/actions";
 import { loadEscrowSplitPreview } from "@/features/escrow/preview";
 import { EscrowSplitBreakdown } from "@/features/escrow/split-breakdown";
 import { InquireButton } from "@/features/inquiries/inquire-button";
+import { ArtworkTile } from "@/features/home/artwork-card";
 import { getArtworkDetail } from "@/features/marketplace/actions";
+import { relatedArtworks } from "@/features/marketplace/related";
 import { ArtworkTabs } from "@/features/marketplace/artwork-tabs";
 import { ArtworkViewer } from "@/features/marketplace/artwork-viewer";
 import { purchasability } from "@/features/marketplace/purchasable";
@@ -23,11 +25,12 @@ import { canReview, getArtworkReviews } from "@/features/reviews/actions";
 import { ReviewSection } from "@/features/reviews/review-section";
 import { getArtworkSocial, listComments } from "@/features/social/actions";
 import { CommentThread } from "@/features/social/comment-thread";
+import { ReportButton } from "@/features/reports/report-button";
 import { SocialBar } from "@/features/social/social-bar";
 import { findOwnHold } from "@/features/orders/cart";
 import { AddToCartButtons } from "@/features/orders/components/cart-buttons";
 import { formatINR } from "@/features/physical-wall/money";
-import { loadTrustDimensionLevels } from "@/features/policy/trust";
+import { isCertifiedStatus, loadTrustDimensionLevels } from "@/features/policy/trust";
 import { TrustPanel } from "@/features/policy/trust-panel";
 import { auth } from "@/lib/auth";
 import { cachedCatalog } from "@/lib/catalog-cache";
@@ -39,6 +42,8 @@ const loadTimeline = cachedCatalog(getProvenanceTimeline, "provenance", 3600);
 // rest of this page's catalogue data — they change only on review/mint
 // events, not per request.
 const loadTrustLevels = cachedCatalog(loadTrustDimensionLevels, "trust-levels", 3600);
+
+const loadRelated = cachedCatalog(relatedArtworks, "related-artworks", 3600);
 
 export async function generateMetadata({
   params,
@@ -103,6 +108,11 @@ export default async function ArtworkDetailPage({
 
   const timeline = await loadTimeline(id);
   const trustLevels = await loadTrustLevels(id);
+  // An extra, not the page: a failed read hides the strip.
+  const related = await loadRelated(id).catch((error) => {
+    console.error("[artwork] could not load related works", error);
+    return [];
+  });
   // FE-3.14: not run through cachedCatalog — commission_policy_versions is
   // not in the catalogue cache's invalidation set (expireCatalog only covers
   // artworks/artist_profiles/exhibitions/coa_certificates), and a payment
@@ -155,7 +165,7 @@ export default async function ArtworkDetailPage({
   const images = [artwork.imageUrl].filter((url): url is string => Boolean(url));
   const linkedTag = artwork.tags[0] ?? null;
   const artistVerified = trustLevels.artistVerificationStatus === "approved";
-  const issuedCert = artwork.certificates.find((cert) => cert.status === "issued") ?? null;
+  const issuedCert = artwork.certificates.find((cert) => isCertifiedStatus(cert.status)) ?? null;
   // Privacy (§8.7): the reference shows "Private" for issued by / owned by.
   // Owner identity is never printed on a public page, so this is fixed text
   // rather than a field some later change could accidentally fill in.
@@ -237,6 +247,9 @@ export default async function ArtworkDetailPage({
               initial={social}
               signedIn={viewerId !== null}
             />
+            <div className="mt-3">
+              <ReportButton artworkId={artwork.id} />
+            </div>
           </div>
 
           {/* §17: offers only exist where there is an asking price to discount. */}
@@ -314,6 +327,10 @@ export default async function ArtworkDetailPage({
               }
             />
             <Fact label="Dimensions" value={artwork.dimensions} />
+            <Fact label="Weight" value={artwork.weightGrams ? `${artwork.weightGrams} g` : null} />
+            <Fact label="Condition" value={artwork.condition ? artwork.condition[0].toUpperCase() + artwork.condition.slice(1) : null} />
+            <Fact label="Artist's edition" value={artwork.editionSize ? (artwork.editionNumber ? `${artwork.editionNumber} of ${artwork.editionSize}` : `Edition of ${artwork.editionSize}`) : null} />
+            <Fact label="Signed" value={artwork.isSigned ? "Signed by the artist" : null} />
             <Fact label="Medium" value={artwork.medium} />
             <Fact label="Location" value={artwork.artistLocation} />
           </dl>
@@ -353,7 +370,7 @@ export default async function ArtworkDetailPage({
                     <span
                       aria-hidden
                       className={`h-2 w-2 rounded-full ${
-                        cert.status === "issued" ? "bg-green-500" : "bg-neutral-400"
+                        isCertifiedStatus(cert.status) ? "bg-green-500" : "bg-neutral-400"
                       }`}
                     />
                     <Link
@@ -394,7 +411,7 @@ export default async function ArtworkDetailPage({
                       <span
                         aria-hidden
                         className={`absolute top-1.5 -left-[1.9rem] h-2.5 w-2.5 rounded-full border-2 border-white ${
-                          ev.txHash ? "bg-green-500" : "bg-neutral-400"
+                          ev.anchored ? "bg-green-500" : "bg-neutral-400"
                         }`}
                       />
                       <p className="text-sm font-medium capitalize">{ev.eventType}</p>
@@ -402,11 +419,7 @@ export default async function ArtworkDetailPage({
                       <p className="text-ink-muted text-xs">
                         {new Date(ev.occurredAt).toLocaleDateString("en-IN")}
                       </p>
-                      {ev.txHash && (
-                        <p className="mt-0.5 font-mono text-xs text-green-600">
-                          tx: {ev.txHash.slice(0, 10)}…
-                        </p>
-                      )}
+                      {ev.anchored && <p className="mt-0.5 text-xs text-green-600">Recorded on-chain</p>}
                     </li>
                   ))}
                 </ol>
@@ -486,6 +499,19 @@ export default async function ArtworkDetailPage({
           </div>
         </div>
       </section>
+
+      {related.length > 0 && (
+        <section className="mt-16" aria-labelledby="related-works">
+          <h2 id="related-works" className="font-heading text-card">
+            Related works
+          </h2>
+          <div className="mt-6 grid grid-cols-2 gap-6 sm:grid-cols-3">
+            {related.map((item) => (
+              <ArtworkTile key={item.id} item={item} sizes="(min-width:640px) 33vw, 50vw" />
+            ))}
+          </div>
+        </section>
+      )}
 
       <JsonLd
         data={{

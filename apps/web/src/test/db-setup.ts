@@ -117,7 +117,7 @@ vi.mock("@/lib/auth", () => ({
 }));
 
 vi.mock("next/headers", () => ({
-  headers: vi.fn(async () => new Headers({ "x-forwarded-for": `10.0.0.${Math.floor(Math.random() * 250)}` })),
+  headers: vi.fn(async () => new Headers({ "user-agent": "vitest-agent/1.0", "x-forwarded-for": `10.0.0.${Math.floor(Math.random() * 250)}` })),
   cookies: vi.fn(async () => ({
     get: (name: string) => (state.cookies.has(name) ? { name, value: state.cookies.get(name)! } : undefined),
     set: (name: string, value: string) => void state.cookies.set(name, value),

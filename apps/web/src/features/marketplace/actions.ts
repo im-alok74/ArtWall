@@ -5,6 +5,8 @@ import { z } from "zod";
 
 import { db } from "@/lib/db/index";
 import { artworks, artistProfiles, artTags, coaCertificates, editions } from "@/lib/db/schema";
+import { notBlocked } from "@/features/marketplace/not-blocked";
+import { COA_ISSUED_STATUSES } from "@/features/policy/trust";
 import { parseInput, readSafely } from "@/features/physical-wall/actions/shared";
 
 export type MarketplaceSort = "recent" | "price_asc" | "price_desc" | "title";
@@ -16,6 +18,10 @@ export interface MarketplaceFilters {
   /** Inclusive bounds, in paise (artworks.price_paise). */
   minPrice?: number;
   maxPrice?: number;
+  /** Only works with a certificate that counts as issued (COA_ISSUED_STATUSES). */
+  certified?: boolean;
+  /** Only works in a published physical exhibition. */
+  onExhibition?: boolean;
   sort?: MarketplaceSort;
   /** Opaque `nextCursor` from the previous page. Omit for the first page. */
   cursor?: string | null;
@@ -29,6 +35,8 @@ const filtersSchema = z.object({
   category: z.string().trim().max(100).optional(),
   minPrice: z.number().optional(),
   maxPrice: z.number().optional(),
+  certified: z.boolean().optional(),
+  onExhibition: z.boolean().optional(),
   sort: z.enum(["recent", "price_asc", "price_desc", "title"]).optional(),
   cursor: z.string().trim().max(4096).nullish(),
   limit: z.number().optional(),
@@ -139,6 +147,7 @@ async function discover(filters: MarketplaceFilters): Promise<MarketplacePage> {
     eq(artworks.status, "available"),
     // An artist who unpublished their profile is not on the marketplace.
     eq(artistProfiles.published, true),
+    notBlocked,
   ];
 
   if (filters.q) {
@@ -153,6 +162,14 @@ async function discover(filters: MarketplaceFilters): Promise<MarketplacePage> {
   }
 
   if (filters.category) conditions.push(eq(artworks.category, filters.category));
+  if (filters.certified) {
+    conditions.push(sql`exists (select 1 from coa_certificates c where c.artwork_id = "artworks"."id" and c.status in ${[...COA_ISSUED_STATUSES]})`);
+  }
+  if (filters.onExhibition) {
+    // 'published' is the public exhibition page's rule; draft and paused do not count.
+    conditions.push(sql`exists (select 1 from exhibition_artworks ea join exhibitions e on e.id = ea.exhibition_id
+      where ea.artwork_id = "artworks"."id" and e.status = 'published' and e.kind = 'physical')`);
+  }
   // A price bound excludes unpriced works (null price_paise never compares true).
   // price_paise is an int4: clamp so an out-of-range bound filters instead of throwing.
   const paise = (n: number) => Math.min(Math.max(Math.round(n), 0), 2_147_483_647);
@@ -250,6 +267,11 @@ async function artworkDetail(id: string) {
       pricePaise: artworks.pricePaise,
       category: artworks.category,
       status: artworks.status,
+      weightGrams: artworks.weightGrams,
+      condition: artworks.condition,
+      editionSize: artworks.editionSize,
+      editionNumber: artworks.editionNumber,
+      isSigned: artworks.isSigned,
       /** Own state domain (0047, Bible §18): never folded into `status`. */
       exhibitionStatus: artworks.exhibitionStatus,
       commerceStatus: artworks.commerceStatus,
@@ -261,7 +283,7 @@ async function artworkDetail(id: string) {
     })
     .from(artworks)
     .innerJoin(artistProfiles, eq(artworks.userId, artistProfiles.userId))
-    .where(and(eq(artworks.id, id), eq(artworks.isPublic, true), eq(artistProfiles.published, true)));
+    .where(and(eq(artworks.id, id), eq(artworks.isPublic, true), eq(artistProfiles.published, true), notBlocked));
 
   if (!artwork) return null;
 

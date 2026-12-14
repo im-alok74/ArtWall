@@ -17,9 +17,17 @@ import {
   mintCommitments,
   artistProfiles,
 } from "@/lib/db/schema";
-import { computeMetadataHash, computeLeafHash } from "@/features/coa/hash";
+import { computeMetadataHash, computeLazyMintLeaf, ZERO_BYTES32 } from "@/features/coa/hash";
+import { toBytes32 } from "@/features/coa/merkle";
+import { artworkRegisterKey, tokenIdFor } from "@/features/blockchain/sale-chain";
+import { royaltyForRegistration } from "@/features/royalty/store";
+import { committedRegisterWrite } from "@/features/blockchain/lazy-mint-register";
+import { enqueueChainWrite } from "@/features/blockchain/outbox-store";
+import { chainOutboxEnabled } from "@/features/blockchain/sale-chain-enqueue";
+import { getSql } from "@/lib/db";
 import { archiveCertificatePdf } from "@/features/coa/pdf-service";
 import { getActiveCommissionPolicy } from "@/features/policy/commission";
+import { getActor, hasRole } from "@/features/physical-wall/authorize";
 import {
   attempt,
   parseInput,
@@ -436,11 +444,42 @@ export async function createMintCommitment(artworkId: string): Promise<Result<{ 
     if (!/^0x[0-9a-fA-F]{40}$/.test(wallet) || /^0x0{40}$/.test(wallet)) {
       throw new PreconditionError("Connect a wallet before minting: it receives the token and your royalties.");
     }
-    const royaltyBps = (await getActiveCommissionPolicy("mint_royalty")).rateBps;
-    const leafHash = computeLeafHash({
-      artworkId: artId,
-      metadataHash: cert.metadataHash,
-      walletAddress: wallet,
+    // One v2 commitment per artwork: the registry has one token per artwork
+    // (tokenIdFor(artworkId)), so a second commitment, e.g. for another
+    // edition's certificate, could never be registered. Asking again returns
+    // the one that exists. Editions as separate tokens would need an
+    // edition-aware token id across every chain path; not done (see 0105).
+    const [existing] = await db
+      .select({ id: mintCommitments.id, leafHash: mintCommitments.leafHash })
+      .from(mintCommitments)
+      .where(and(eq(mintCommitments.artworkId, artId), eq(mintCommitments.leafVersion, 2)));
+    if (existing) return { id: existing.id, leafHash: existing.leafHash };
+
+    // Already registered the plain way (sold or NFC-bound before any commitment): a
+    // proof for it could never be redeemed, so there is nothing to commit to.
+    const registered = await db.execute(sql`select 1 from chain_outbox where idempotency_key = ${artworkRegisterKey(artId)} limit 1`);
+    const registeredRows = Array.isArray(registered) ? registered : ((registered as { rows?: unknown[] }).rows ?? []);
+    if (registeredRows.length > 0) {
+      throw new PreconditionError("This artwork is already being recorded on chain from its sale or NFC tag, so it does not need a mint commitment.");
+    }
+
+    // The artwork's approved royalty (0110) when there is one, else the mint_royalty policy rate;
+    // its receiver, else the artist's wallet. The leaf commits to both.
+    const policyBps = (await getActiveCommissionPolicy("mint_royalty")).rateBps;
+    const royalty = await royaltyForRegistration((text, params) => getSql().query(text, params) as Promise<unknown[]>, artId, policyBps);
+    const royaltyBps = royalty.royaltyBps;
+    const royaltyReceiver = royalty.receiverAddress ?? wallet;
+    // Bible §14 lazy mint, leaf_version 2: the exact leaf ArtworkRegistry.registerWithProof
+    // rebuilds, so this commitment can later be registered on chain from its proof.
+    // tokenIdFor is the same id the sale path registers, so either path lands on one token.
+    const tokenId = tokenIdFor(artId);
+    const metadataHash = toBytes32(cert.metadataHash);
+    const leafHash = computeLazyMintLeaf({
+      tokenId,
+      owner: wallet,
+      metadataHash,
+      nfcTagUidHash: ZERO_BYTES32,
+      royaltyReceiver,
       royaltyBps,
     });
 
@@ -453,7 +492,11 @@ export async function createMintCommitment(artworkId: string): Promise<Result<{ 
       leafHash,
       walletAddress: wallet,
       erc2981RoyaltyBps: royaltyBps,
+      royaltyReceiver,
       status: "pending",
+      leafVersion: 2,
+      tokenId,
+      metadataHash,
     });
 
     await db.insert(provenanceEvents).values({
@@ -471,6 +514,66 @@ export async function createMintCommitment(artworkId: string): Promise<Result<{ 
   });
 }
 
+/**
+ * §14 lazy-mint trigger "artist request": the artist asks for the work to be
+ * registered on chain now instead of waiting for a sale, an NFC bind or an
+ * exhibition. Makes the commitment if there is none (same checks as
+ * createMintCommitment) and queues its registration: with MerkleVerifier the
+ * proof write waits until the day's root is anchored. Asking twice queues
+ * nothing new (the outbox key is the token id).
+ */
+export async function requestOnChainRegistration(
+  artworkId: string
+): Promise<Result<{ status: "queued" | "already-queued" | "chain-off" }>> {
+  return attempt("requestOnChainRegistration", async () => {
+    const artId = parseInput(id, artworkId);
+    const sqlTag = getSql();
+    const query = (text: string, params: unknown[]) => sqlTag.query(text, params) as Promise<unknown[]>;
+    const userId = await getUserId();
+    const [owned] = await db.select({ id: artworks.id }).from(artworks).where(and(eq(artworks.id, artId), eq(artworks.userId, userId)));
+    if (!owned) throw new PreconditionError("Artwork not found");
+    const queued = (await query(`select 1 from chain_outbox where idempotency_key = $1`, [artworkRegisterKey(artId)])) as unknown[];
+    if (queued.length > 0) return { status: "already-queued" as const };
+    if (!chainOutboxEnabled()) return { status: "chain-off" as const };
+
+    const created = await createMintCommitment(artId);
+    if (!created.ok) throw new PreconditionError(created.error);
+    const write = await committedRegisterWrite(query, artId);
+    if (!write) throw new PreconditionError("This work's commitment is missing its wallet or certificate details.");
+    await enqueueChainWrite(query, write);
+    await db.insert(provenanceEvents).values({
+      id: newId("prov"),
+      artworkId: artId,
+      // Rule 43: a request, not a mint. "minted" is written when the registration confirms on chain.
+      eventType: "registration_requested",
+      actorId: userId,
+      label: "On-chain registration requested by the artist",
+      metadata: { mintCommitmentId: created.data.id },
+    });
+    revalidatePath("/studio/certificates");
+    return { status: "queued" as const };
+  });
+}
+
+/**
+ * Where each of the signed-in artist's works stands in its on-chain registration:
+ * the status of its `artwork:<tokenId>` chain write (pending, submitted, confirmed, dead),
+ * keyed by artwork id. Works with nothing queued are left out.
+ */
+export async function getChainRegistrationStatus(): Promise<Record<string, string>> {
+  return readSafely("getChainRegistrationStatus", {}, async () => {
+    const userId = await getUserId();
+    const mine = await db.select({ id: artworks.id }).from(artworks).where(eq(artworks.userId, userId));
+    if (mine.length === 0) return {};
+    const byKey = new Map(mine.map((a) => [artworkRegisterKey(a.id), a.id]));
+    const rows = (await getSql().query(`select idempotency_key, status from chain_outbox where idempotency_key = any($1::text[])`, [[...byKey.keys()]])) as {
+      idempotency_key: string;
+      status: string;
+    }[];
+    return Object.fromEntries(rows.map((r) => [byKey.get(r.idempotency_key)!, r.status]));
+  });
+}
+
 /* ── Public verify ───────────────────────────────────────────────────────── */
 
 export async function verifyCertificateByHash(hash: string) {
@@ -483,21 +586,26 @@ export async function verifyCertificateByHash(hash: string) {
 
     // Callable as a public server action, so never hand back the owner's user id;
     // just whether the current viewer is that owner (gates the mint panel).
-    const { ownerId, ...rest } = cert;
+    const { ownerId, txHash, ...rest } = cert;
     const session = await auth.api.getSession({ headers: await headers() }).catch(() => null);
-    return { ...rest, viewerIsOwner: session?.user.id === ownerId };
+    const viewerIsOwner = session?.user.id === ownerId;
+    // The transaction hash is for the owner and admins only; everyone else gets
+    // whether the certificate is anchored, not the hash itself.
+    const showTx = viewerIsOwner || (!!session && hasRole(await getActor(), "admin"));
+    return { ...rest, anchored: !!txHash, txHash: showTx ? txHash : null, viewerIsOwner };
   });
 }
 
 /**
  * Public provenance for a verified certificate's artwork, newest first. Keyed
  * on the ARTWORK id (provenance_events.artwork_id), not the certificate id.
- * Public fields only: no actor ids or internal metadata.
+ * Public fields only: no actor ids, internal metadata or transaction hashes
+ * (callers cache this for every viewer; owners see hashes in their studio).
  */
 export async function getProvenanceTimeline(artworkId: string) {
   return readSafely("getProvenanceTimeline", [], async () => {
     const artId = parseInput(id, artworkId);
-    return db
+    const rows = await db
       .select({
         id: provenanceEvents.id,
         eventType: provenanceEvents.eventType,
@@ -508,5 +616,6 @@ export async function getProvenanceTimeline(artworkId: string) {
       .from(provenanceEvents)
       .where(eq(provenanceEvents.artworkId, artId))
       .orderBy(desc(provenanceEvents.occurredAt));
+    return rows.map(({ txHash, ...event }) => ({ ...event, anchored: !!txHash }));
   });
 }

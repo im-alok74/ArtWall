@@ -45,12 +45,12 @@ contract ExhibitionManagerTest is Test {
             )
         );
         // ExhibitionManager must be able to bump the wall's counter.
-        // `walls.OPERATOR_ROLE()` is itself a call, so reading it inline would
+        // `walls.RECORDER_ROLE()` is itself a call, so reading it inline would
         // consume the single-call prank and `grantRole` would run as the
         // default sender — which holds no admin role.
-        bytes32 wallsOperator = walls.OPERATOR_ROLE();
+        bytes32 wallsRecorder = walls.RECORDER_ROLE();
         vm.prank(admin);
-        walls.grantRole(wallsOperator, address(mgr));
+        walls.grantRole(wallsRecorder, address(mgr));
 
         vm.startPrank(gateway);
         artworks.registerArtwork(TOKEN, artist, keccak256("meta"), keccak256("tag"), artist, 500);
@@ -204,5 +204,151 @@ contract ExhibitionManagerTest is Test {
         vm.prank(stranger);
         vm.expectRevert(ArtwallUpgradeable.NotOperator.selector);
         mgr.scheduleExhibition(1, SLOT, TOKEN, uint64(block.timestamp), uint64(block.timestamp + 1 days));
+    }
+
+    /// One attestation cannot outlive the on-chain ceiling, so a bad write or
+    /// a leaked attestor key cannot mark an artwork eligible for decades.
+    function test_attestationCappedAtMaxTtl() public {
+        uint64 maxUntil = uint64(block.timestamp) + mgr.MAX_ATTESTATION_TTL();
+        vm.prank(gateway);
+        mgr.attestEligibility(TOKEN, maxUntil);
+        assertEq(mgr.eligibleUntil(TOKEN), maxUntil);
+
+        vm.prank(gateway);
+        vm.expectRevert(abi.encodeWithSelector(ExhibitionManager.AttestationTooLong.selector, maxUntil + 1, maxUntil));
+        mgr.attestEligibility(TOKEN, maxUntil + 1);
+    }
+
+    /// A closed window cannot be hung; the gateway ends or cancels it instead.
+    function test_cannotActivateAfterWindowCloses() public {
+        vm.prank(gateway);
+        mgr.attestEligibility(TOKEN, uint64(block.timestamp + 60 days));
+        _schedule(1); // 7-day window
+        uint64 endAt = mgr.getExhibition(1).endAt;
+        vm.warp(endAt);
+        vm.prank(gateway);
+        vm.expectRevert(abi.encodeWithSelector(ExhibitionManager.WindowOver.selector, uint256(1), endAt));
+        mgr.activate(1);
+
+        vm.prank(gateway);
+        mgr.cancel(1);
+        assertEq(mgr.activeExhibitionOfSlot(SLOT), 0);
+    }
+
+    function test_pauseBlocksScheduling() public {
+        _attest();
+        vm.prank(admin);
+        mgr.pause();
+        vm.prank(gateway);
+        vm.expectRevert();
+        mgr.scheduleExhibition(1, SLOT, TOKEN, uint64(block.timestamp), uint64(block.timestamp + 1 days));
+    }
+
+    function test_onlyAttestorCanRevoke() public {
+        _attest();
+        vm.prank(stranger);
+        vm.expectRevert(ExhibitionManager.NotAttestor.selector);
+        mgr.revokeEligibility(TOKEN);
+        assertTrue(mgr.isEligible(TOKEN));
+    }
+
+    /// The gateway's own key cannot bump the wall counter outside scheduling.
+    function test_gatewayCannotBumpWallCounterDirectly() public {
+        vm.prank(gateway);
+        vm.expectRevert(WallRegistry.NotRecorder.selector);
+        walls.recordExhibition(SLOT);
+    }
+
+    /// Rule 23 / §0: one artwork cannot be booked on two slots at once.
+    function test_artworkCannotBeDoubleBooked() public {
+        uint256 slot2 = 2;
+        vm.prank(gateway);
+        walls.registerSlot(slot2, VENUE, venueHost, 1000, 800, 1000);
+        _attest();
+        _schedule(1);
+        assertEq(mgr.activeExhibitionOfArtwork(TOKEN), 1);
+
+        vm.prank(gateway);
+        vm.expectRevert(abi.encodeWithSelector(ExhibitionManager.ArtworkAlreadyExhibiting.selector, TOKEN, uint256(1)));
+        mgr.scheduleExhibition(2, slot2, TOKEN, uint64(block.timestamp), uint64(block.timestamp + 1 days));
+
+        // Once the first exhibition is closed the artwork is free again.
+        vm.prank(gateway);
+        mgr.cancel(1);
+        assertEq(mgr.activeExhibitionOfArtwork(TOKEN), 0);
+        vm.prank(gateway);
+        mgr.scheduleExhibition(2, slot2, TOKEN, uint64(block.timestamp), uint64(block.timestamp + 1 days));
+        assertEq(mgr.activeExhibitionOfArtwork(TOKEN), 2);
+    }
+
+    /// Ending a window that has not started would write endAt < startAt; the
+    /// contract makes the gateway cancel it instead.
+    function test_cannotEndBeforeStart() public {
+        _attest();
+        uint64 startAt = uint64(block.timestamp + 3 days);
+        vm.prank(gateway);
+        mgr.scheduleExhibition(1, SLOT, TOKEN, startAt, startAt + 7 days);
+        vm.prank(gateway);
+        vm.expectRevert(abi.encodeWithSelector(ExhibitionManager.NotStartedUseCancel.selector, uint256(1), startAt));
+        mgr.end(1);
+
+        vm.prank(gateway);
+        mgr.cancel(1);
+        ExhibitionManager.Exhibition memory e = mgr.getExhibition(1);
+        assertEq(uint8(e.status), uint8(ExhibitionManager.Status.Cancelled));
+        assertEq(e.endAt, startAt + 7 days, "cancel leaves the planned window untouched");
+    }
+
+    /// §118: exhibition writes count against the daily cap.
+    function test_exhibitionWritesAreRateLimited() public {
+        vm.prank(admin);
+        mgr.setDailyWriteCap(2);
+        vm.prank(gateway);
+        mgr.attestEligibility(TOKEN, uint64(block.timestamp + 30 days)); // 1
+        _schedule(1); // 2
+        vm.prank(gateway);
+        vm.expectRevert(abi.encodeWithSelector(ArtwallUpgradeable.DailyWriteCapReached.selector, uint256(2)));
+        mgr.activate(1);
+
+        vm.warp(block.timestamp + 1 days); // new UTC day, fresh budget
+        vm.prank(gateway);
+        mgr.cancel(1);
+    }
+
+    /// Rule 30: an exhibition cannot be hung before its window, so its record
+    /// never says Active early. Once the window opens, activate and end both work.
+    function test_activateBeforeStartReverts_thenWorksAtStart() public {
+        _attest();
+        uint64 startAt = uint64(block.timestamp + 2 days);
+        vm.prank(gateway);
+        mgr.scheduleExhibition(1, SLOT, TOKEN, startAt, startAt + 7 days);
+
+        vm.prank(gateway);
+        vm.expectRevert(abi.encodeWithSelector(ExhibitionManager.NotStarted.selector, uint256(1), startAt));
+        mgr.activate(1);
+
+        vm.warp(startAt);
+        vm.startPrank(gateway);
+        mgr.activate(1);
+        vm.warp(startAt + 1 days);
+        mgr.end(1);
+        vm.stopPrank();
+        ExhibitionManager.Exhibition memory e = mgr.getExhibition(1);
+        assertEq(uint8(e.status), uint8(ExhibitionManager.Status.Ended));
+        assertEq(e.endAt, startAt + 1 days);
+    }
+
+    /// A window that has already closed is refused, so it cannot block the
+    /// slot and the artwork for an exhibition that can never run.
+    function test_scheduleRejectsWindowAlreadyOver() public {
+        _attest();
+        vm.warp(block.timestamp + 10 days);
+        uint64 startAt = uint64(block.timestamp - 5 days);
+        uint64 endAt = uint64(block.timestamp);
+        vm.prank(gateway);
+        vm.expectRevert(abi.encodeWithSelector(ExhibitionManager.BadWindow.selector, startAt, endAt));
+        mgr.scheduleExhibition(1, SLOT, TOKEN, startAt, endAt);
+        assertEq(mgr.activeExhibitionOfSlot(SLOT), 0);
+        assertEq(mgr.activeExhibitionOfArtwork(TOKEN), 0);
     }
 }

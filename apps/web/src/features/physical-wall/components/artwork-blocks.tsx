@@ -14,6 +14,8 @@ export function ArtworkBlocks() {
   const [items, setItems] = useState<BlockedArtwork[]>([]);
   const [artworkId, setArtworkId] = useState("");
   const [reason, setReason] = useState("");
+  const [justification, setJustification] = useState("");
+  const [unblockWhy, setUnblockWhy] = useState<Record<string, string>>({});
   const [state, setState] = useState<ActionState>(IDLE);
 
   const refresh = () => listBlockedArtworks().then(setItems);
@@ -29,16 +31,17 @@ export function ArtworkBlocks() {
   }, []);
 
   async function block() {
-    const result = await blockArtwork({ artworkId, reason });
+    const result = await blockArtwork({ artworkId, reason, justification });
     setState(toState(result, "Artwork blocked."));
     if (!result.ok) return;
     setArtworkId("");
     setReason("");
+    setJustification("");
     await refresh();
   }
 
   async function unblock(id: string) {
-    const result = await unblockArtwork(id);
+    const result = await unblockArtwork(id, unblockWhy[id] ?? "");
     setState(toState(result, "Block lifted."));
     if (result.ok) await refresh();
   }
@@ -50,7 +53,7 @@ export function ArtworkBlocks() {
           Blocked artworks
         </h2>
         <p className="text-ink-muted mt-1 text-sm leading-6">
-          A blocked artwork cannot be added to an exhibition or hung on a virtual wall, and is hidden on exhibition pages.
+          A blocked artwork is hidden from the marketplace and cannot be bought, offered on, added to an exhibition or hung on a virtual wall. Its live physical exhibitions are paused. Lifting the block does not resume them.
         </p>
       </div>
 
@@ -61,7 +64,10 @@ export function ArtworkBlocks() {
         <Field label="Reason" htmlFor="block-reason" hint="Kept for staff. Not shown publicly.">
           <input id="block-reason" className={inputClass} value={reason} onChange={(e) => setReason(e.target.value)} required minLength={5} maxLength={500} />
         </Field>
-        <ConfirmStep label="Block artwork" warning="This also takes the work down from any virtual wall." disabled={!artworkId.trim() || reason.trim().length < 5}>
+        <Field label="Justification" htmlFor="block-justification" hint="Why you are doing this. Kept in the audit log.">
+          <input id="block-justification" className={inputClass} value={justification} onChange={(e) => setJustification(e.target.value)} required minLength={5} maxLength={500} />
+        </Field>
+        <ConfirmStep label="Block artwork" warning="This hides the work, stops its sale and takes it down from any virtual wall and live physical show." disabled={!artworkId.trim() || reason.trim().length < 5 || justification.trim().length < 5}>
           <SubmitButton variant="danger">Confirm block</SubmitButton>
         </ConfirmStep>
         <FormStatus state={state} />
@@ -80,7 +86,8 @@ export function ArtworkBlocks() {
                   {item.reason} · {new Date(item.blockedAt).toLocaleDateString("en-IN", { dateStyle: "medium" })}
                 </p>
               </div>
-              <form action={() => unblock(item.artworkId)}>
+              <form action={() => unblock(item.artworkId)} className="flex flex-col gap-2">
+                <input aria-label="Justification for lifting the block" placeholder="Justification" className={inputClass} minLength={5} maxLength={500} value={unblockWhy[item.artworkId] ?? ""} onChange={(e) => setUnblockWhy({ ...unblockWhy, [item.artworkId]: e.target.value })} />
                 <SubmitButton variant="quiet">Lift block</SubmitButton>
               </form>
             </li>

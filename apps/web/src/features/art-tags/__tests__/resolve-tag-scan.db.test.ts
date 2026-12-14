@@ -87,6 +87,9 @@ describe("resolveTagScan", () => {
     if (result.status === "verified") {
       expect(result.artwork?.id).toBe(artworkId);
     }
+    // A chip that spells its UID in capitals still finds the stored (lowercase) tag.
+    const again = await buildRealSun(keyReference, uid, 2);
+    expect((await resolveTagScan(uidHex.toUpperCase(), { piccData: again.piccData, cmac: again.cmac })).status).toBe("verified");
   });
 
   it("counts a verified scan without keeping the visitor's IP or user agent", async () => {

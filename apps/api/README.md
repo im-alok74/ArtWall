@@ -1,6 +1,6 @@
 # @artwall/api — Railway scheduler
 
-Runs the seven scheduled jobs that used to run on Vercel Cron.
+Runs the seven scheduled jobs that used to run on Vercel Cron, plus the wishlist price sweep added since.
 
 This service owns **timing only**. Each job's implementation stays in
 `apps/web`, behind the same HTTP endpoint it already had; this service calls
@@ -34,6 +34,7 @@ remove their subjects).
 
 | Job | Schedule | Endpoint |
 | --- | --- | --- |
+| `wishlist-price-sweep` | 00:45 | `/api/cron/wishlist-price-sweep` |
 | `deliver-notifications` | 01:00 | `/api/cron/deliver-notifications` |
 | `refunds` | 01:15 | `/api/cron/refunds` |
 | `merkle-root` | 01:30 | `/api/cron/merkle-root` |

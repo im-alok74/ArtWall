@@ -5,6 +5,8 @@ import {
   minimumOfferPaise,
   nextCounterRound,
   offerExpiry,
+  offerPayState,
+  OFFER_PAY_WINDOW_HOURS,
   VALIDITY_DAYS,
   isValidOfferAmount,
 } from "@/features/offers/rules";
@@ -61,6 +63,18 @@ describe("the 2-counter-round ceiling (Bible §17)", () => {
   it("refuses the third counter, so the thread must expire instead", () => {
     expect(nextCounterRound(2)).toBeNull();
     expect(nextCounterRound(3)).toBeNull();
+  });
+});
+
+describe("pay state of an accepted offer", () => {
+  const at = new Date("2026-12-10T10:00:00Z");
+  const hours = (h: number) => new Date(at.getTime() + h * 3600_000);
+  it("shows Pay only while accepted, unused and inside the window", () => {
+    expect(offerPayState({ status: "accepted", respondedAt: at, usedOrderId: null }, hours(1))).toBe("pay");
+    expect(offerPayState({ status: "accepted", respondedAt: at, usedOrderId: null }, hours(OFFER_PAY_WINDOW_HOURS + 1))).toBe("expired");
+    expect(offerPayState({ status: "accepted", respondedAt: at, usedOrderId: "ord_1" }, hours(1))).toBe("used");
+    expect(offerPayState({ status: "pending", respondedAt: null, usedOrderId: null }, hours(1))).toBe("none");
+    expect(offerPayState({ status: "declined", respondedAt: at, usedOrderId: null }, hours(1))).toBe("none");
   });
 });
 

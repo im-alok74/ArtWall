@@ -1,6 +1,8 @@
+import { createHmac } from "node:crypto";
 import { keccak256, toBytes } from "viem";
 
-import { settlementPayload, artworkRegisterPayload, ownershipTransferPayload } from "@/features/blockchain/outbox-calls";
+import { settlementPayload, artworkRegisterPayload, ownershipTransferPayload, nfcBindPayload, type OutboxKind } from "@/features/blockchain/outbox-calls";
+import { normaliseNfcUid } from "@/lib/blockchain/ntag424";
 
 /**
  * Deterministic on-chain ids and payloads for a marketplace sale (audit Phase 4,
@@ -47,29 +49,64 @@ export function splitBps(item: Pick<SaleItem, "unitPricePaise" | "platformFeePai
 
 export interface OutboxWrite {
   idempotencyKey: string;
-  kind: "artwork_register" | "settlement" | "ownership_transfer";
+  kind: OutboxKind;
   payload: unknown;
+  /** Idempotency keys of writes that must be confirmed first (0106). */
+  dependsOn?: string[];
 }
+
+/** The registry row every later write about this artwork waits on. */
+export const artworkRegisterKey = (artworkId: string) => `artwork:${tokenIdFor(artworkId)}`;
 
 /** Hand the artwork to the buyer's linked wallet. Only called when the buyer has one; nobody gets a pseudonym owner here. */
 export function buildTransferWrite(orderItemId: string, artworkId: string, buyerWallet: string): OutboxWrite {
   const payload = { tokenId: tokenIdFor(artworkId), to: buyerWallet };
   ownershipTransferPayload.parse(payload);
-  return { idempotencyKey: `transfer:${orderItemId}`, kind: "ownership_transfer", payload };
+  return { idempotencyKey: `transfer:${orderItemId}`, kind: "ownership_transfer", payload, dependsOn: [artworkRegisterKey(artworkId)] };
+}
+
+/** Lazy mint: queued by whichever needs the artwork on chain first (a sale or an NFC bind); the key makes the second one a no-op. */
+export function buildRegisterWrite(artworkId: string, artistId: string, title: string, royaltyBps: number, royaltyReceiver?: string | null): OutboxWrite {
+  const tokenId = tokenIdFor(artworkId);
+  const artist = pseudonymAddress(artistId);
+  const payload = {
+    artworkId, // lets the indexer map the on-chain token back to the artwork
+    tokenId,
+    owner: artist,
+    metadataHash: metadataHashFor(artworkId, title),
+    // An approved receiver (0110) if there is one, else the artist's on-chain owner address.
+    royaltyReceiver: royaltyReceiver ?? artist,
+    royaltyBps,
+  };
+  artworkRegisterPayload.parse(payload);
+  return { idempotencyKey: `artwork:${tokenId}`, kind: "artwork_register", payload };
+}
+
+/**
+ * What goes on chain for a chip: HMAC of its UID under a server secret. A plain hash would not do —
+ * a 7-byte UID with a known vendor byte is about 2^48 guesses, which would publish the UID the SUN
+ * encryption hides (§80, rule 46).
+ */
+export function nfcUidCommitment(tagUid: string, key: string): `0x${string}` {
+  if (key.length < 32) throw new Error("CHAIN_NFC_HASH_KEY must be set to at least 32 characters");
+  return `0x${createHmac("sha256", key).update(`artwall:nfc:v2:${normaliseNfcUid(tagUid)}`).digest("hex")}`;
+}
+
+/**
+ * Commit a physical NFC chip to the artwork. Permanent: the contract never rebinds. Keyed by artwork
+ * AND hash, so a different tag for the same artwork is its own row (rule 15), never merged into the first.
+ */
+export function buildNfcBindWrite(artworkId: string, tagUid: string, hashKey: string): OutboxWrite {
+  const tokenId = tokenIdFor(artworkId);
+  const payload = { tokenId, nfcTagUidHash: nfcUidCommitment(tagUid, hashKey) };
+  nfcBindPayload.parse(payload);
+  // bindNfcTag reverts UnknownArtwork until the register lands: wait for it (0106) instead of burning attempts.
+  return { idempotencyKey: `nfc:${tokenId}:${payload.nfcTagUidHash}`, kind: "nfc_bind", payload, dependsOn: [artworkRegisterKey(artworkId)] };
 }
 
 /** Register the artwork (first sale) then record its settlement. Validated against the same schemas the worker uses. */
-export function buildSaleChainWrites(item: SaleItem, royaltyBps: number): OutboxWrite[] {
+export function buildSaleChainWrites(item: SaleItem, royaltyBps: number, royaltyReceiver?: string | null): OutboxWrite[] {
   const tokenId = tokenIdFor(item.artworkId);
-  const artist = pseudonymAddress(item.sellerId);
-  const register = {
-    artworkId: item.artworkId, // lets the indexer map the on-chain token back to the artwork
-    tokenId,
-    owner: artist,
-    metadataHash: metadataHashFor(item.artworkId, item.title),
-    royaltyReceiver: artist,
-    royaltyBps,
-  };
   const settlement = {
     saleId: saleIdFor(item.orderItemId),
     artworkTokenId: tokenId,
@@ -78,10 +115,10 @@ export function buildSaleChainWrites(item: SaleItem, royaltyBps: number): Outbox
     wallSlotId: 0,
     bps: splitBps(item),
   };
-  artworkRegisterPayload.parse(register);
   settlementPayload.parse(settlement);
   return [
-    { idempotencyKey: `artwork:${tokenId}`, kind: "artwork_register", payload: register },
-    { idempotencyKey: `sale:${settlement.saleId}`, kind: "settlement", payload: settlement },
+    buildRegisterWrite(item.artworkId, item.sellerId, item.title, royaltyBps, royaltyReceiver),
+    // recordSettlement reverts UnknownArtwork until the register lands: wait for it instead of burning attempts.
+    { idempotencyKey: `sale:${settlement.saleId}`, kind: "settlement", payload: settlement, dependsOn: [artworkRegisterKey(item.artworkId)] },
   ];
 }

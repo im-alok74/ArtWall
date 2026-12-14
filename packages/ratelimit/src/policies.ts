@@ -91,6 +91,8 @@ export const POLICIES = {
    * a compromised or malicious eligible account.
    */
   endorsement: { limit: 30, windowMs: HOUR, failOpen: false },
+  /** Reporting content, per signed-in reporter, per day. Fails CLOSED: reports reach staff. */
+  report: { limit: 10, windowMs: 24 * HOUR, failOpen: false },
   /** Default for any other API route/action with no specific policy. */
   api: { limit: 120, windowMs: MIN, failOpen: false },
 } as const satisfies Record<string, PolicyRule>;

@@ -15,6 +15,8 @@ import {
   userFollows,
 } from "@/lib/db/schema";
 import { getSessionUser } from "@/lib/session";
+import type { MarketplaceItem } from "@/features/marketplace/actions";
+import { notBlocked } from "@/features/marketplace/not-blocked";
 import { enforcePolicy } from "@/features/orders/rate-limit";
 import {
   attempt,
@@ -415,24 +417,42 @@ export async function getFollowState(
   });
 }
 
-/** The viewer's saved works, newest first. Private by definition. */
-export async function listSavedArtworks(): Promise<
-  { id: string; title: string; imageUrl: string | null }[]
-> {
+/**
+ * The viewer's saved works, newest first. Private by definition.
+ * `item` is null for a work that can no longer be seen or bought (sold, private,
+ * blocked, artist unpublished): the saver gets its title and nothing else.
+ */
+export async function listSavedArtworks(): Promise<{ id: string; title: string; item: MarketplaceItem | null }[]> {
   return readSafely("listSavedArtworks", [], async () => {
     const viewer = await getSessionUser();
     if (!viewer) return [];
 
-    return db
+    const rows = await db
       .select({
         id: artworks.id,
         title: artworks.title,
         imageUrl: artworks.imageUrl,
+        medium: artworks.medium,
+        dimensions: artworks.dimensions,
+        year: artworks.year,
+        pricePaise: artworks.pricePaise,
+        category: artworks.category,
+        exhibitionStatus: artworks.exhibitionStatus,
+        artistName: artistProfiles.displayName,
+        artistHandle: artistProfiles.handle,
+        available: sql<boolean>`${artworks.isPublic} and ${artworks.status} = 'available' and coalesce(${artistProfiles.published}, false) and ${notBlocked}`,
       })
       .from(artworkSaves)
       .innerJoin(artworks, eq(artworks.id, artworkSaves.artworkId))
-      .where(and(eq(artworkSaves.userId, viewer.id), eq(artworks.isPublic, true)))
+      .leftJoin(artistProfiles, eq(artistProfiles.userId, artworks.userId))
+      .where(eq(artworkSaves.userId, viewer.id))
       .orderBy(desc(artworkSaves.createdAt))
       .limit(100);
+
+    return rows.map(({ available, artistName, artistHandle, ...work }) => ({
+      id: work.id,
+      title: work.title,
+      item: available && artistName && artistHandle ? { ...work, artistName, artistHandle } : null,
+    }));
   });
 }

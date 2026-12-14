@@ -11,6 +11,7 @@ import {
   FolderKanban,
   GalleryHorizontal,
   Grid2X2,
+  Heart,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -58,6 +59,8 @@ const navigation: NavItem[] = [
   },
   { label: "Contacts", href: "/studio/contacts", icon: Users },
   { label: "Offers", href: "/offers", icon: Tag },
+  { label: "Wishlist", href: "/wishlist", icon: Heart },
+  { label: "My collection", href: "/collection", icon: ShoppingBag },
 ];
 
 /** A group is open when the current page is inside it; otherwise collapsed. */
@@ -113,7 +116,7 @@ export function StudioShell({
         <div className="px-6 pb-3">
           <Link
             href="/"
-            className="text-studio-muted hover:text-studio-ink text-sm underline underline-offset-4"
+            className="text-studio-muted hover:text-studio-ink inline-flex min-h-11 items-center text-sm underline underline-offset-4"
             onClick={() => setOpen(false)}
           >
             ← Back to ArtWall
@@ -123,7 +126,12 @@ export function StudioShell({
           <p className="studio-eyebrow px-3 pb-3">Workspace</p>
           <nav aria-label="Studio navigation" className="flex flex-col gap-1">
             {(showOrders
-              ? [...navigation, { label: "Orders", href: "/studio/orders", icon: ShoppingBag }]
+              ? [
+                  ...navigation,
+                  { label: "Orders", href: "/studio/orders", icon: ShoppingBag },
+                  { label: "Consignments", href: "/studio/consignments", icon: GalleryHorizontal },
+                  { label: "Rang wallet", href: "/wallet", icon: Tag },
+                ]
               : navigation
             ).map((item) => (
               <StudioNavItem

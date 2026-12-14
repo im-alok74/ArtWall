@@ -3,10 +3,12 @@ import "server-only";
 import type { PoolClient } from "pg";
 
 import type { Address } from "@/features/orders/address";
-import { classifyCartRow, EXHIBITION_LOCKED_SQL, ISSUE_MESSAGES } from "@/features/orders/cart-rules";
+import { activeFacilitatorJoin, facilitatorFromRow } from "@/features/consignments/consignment";
+import { BLOCKED_SQL, classifyCartRow, EXHIBITION_LOCKED_SQL, ISSUE_MESSAGES } from "@/features/orders/cart-rules";
 import { checkoutTotals, groupBySeller, type CartLine } from "@/features/orders/money";
 import { getMarketplaceSettings, getOpenCommissionSplit } from "@/features/orders/settings";
 import { recordOrderEvent, releaseArtworks, transitionSellerOrder } from "@/features/orders/transitions";
+import { OFFER_PAY_WINDOW_HOURS } from "@/features/offers/rules";
 import { newId, PreconditionError } from "@/features/physical-wall/actions/shared";
 
 /**
@@ -35,7 +37,9 @@ export async function createPendingOrder(
   address: Address,
   idempotencyKey: string,
   /** "Buy now": check out this one cart line instead of the whole cart. */
-  onlyArtworkId: string | null = null
+  onlyArtworkId: string | null = null,
+  /** Pay for an accepted offer: the thread's head id. The price comes from the offer, never the caller. */
+  offerId: string | null = null
 ): Promise<PendingOrder> {
   // A double-click or a retry after a dropped response returns the same order.
   const existing = await client.query<{ id: string; order_number: string; total_paise: number; provider_order_id: string | null; status: string }>(
@@ -55,6 +59,27 @@ export async function createPendingOrder(
   // Free works held by checkouts nobody finished, so they are buyable again.
   await expireOverdueCheckouts(client);
 
+  // An accepted offer: checked and locked here, consumed once the order row exists.
+  let offer: { artworkId: string; amountPaise: number } | null = null;
+  if (offerId) {
+    const o = await client.query<{ artwork_id: string; buyer_id: string; status: string; ok_window: boolean; used_order_id: string | null; amount: number }>(
+      `select h.artwork_id, h.buyer_id, h.status, (h.responded_at + make_interval(hours => $2) > now()) as ok_window, h.used_order_id,
+              (select m.offer_amount_paise from artwork_offers m where m.thread_id = h.thread_id order by m.round desc limit 1) as amount
+       from artwork_offers h where h.id = $1 and h.round = 0 for update`,
+      [offerId, OFFER_PAY_WINDOW_HOURS]
+    );
+    const h = o.rows[0];
+    // Same message for missing and not-yours: do not confirm another buyer's offer exists.
+    if (!h || h.buyer_id !== buyer.id) throw new PreconditionError("We couldn't find that offer.");
+    if (h.status !== "accepted") throw new PreconditionError("That offer has not been accepted.");
+    if (!h.ok_window) throw new PreconditionError("The time to pay for this accepted offer has passed.");
+    if (h.used_order_id) throw new PreconditionError("This offer already has a checkout. Open it from your orders.");
+    offer = { artworkId: h.artwork_id, amountPaise: h.amount };
+    // The offer's work is the only line; put it in the cart so the normal checks and locks apply.
+    await client.query(`insert into cart_items (user_id, artwork_id) values ($1, $2) on conflict do nothing`, [buyer.id, offer.artworkId]);
+    onlyArtworkId = offer.artworkId;
+  }
+
   // Lock the artworks in a stable order: two overlapping carts cannot deadlock.
   const { rows } = await client.query<{
     artwork_id: string;
@@ -67,13 +92,19 @@ export async function createPendingOrder(
     seller_published: boolean | null;
     price: number | null;
     exhibition_locked: boolean;
+    blocked: boolean;
+    consignment_id: string | null;
+    gallery_user_id: string | null;
+    commission_bps: number | null;
   }>(
     `select c.artwork_id, c.curator_user_id, a."userId" as seller_id, a.title, a."imageUrl" as image, a.status,
             a."isPublic" as is_public, p.published as seller_published, a.price_paise as price,
-            ${EXHIBITION_LOCKED_SQL} as exhibition_locked
+            ${EXHIBITION_LOCKED_SQL} as exhibition_locked, ${BLOCKED_SQL} as blocked,
+            fac.consignment_id, fac.gallery_user_id, fac.commission_bps
      from cart_items c
      join artworks a on a.id = c.artwork_id
      left join artist_profiles p on p."userId" = a."userId"
+     ${activeFacilitatorJoin("$1")}
      where c.user_id = $1 and ($2::text is null or c.artwork_id = $2)
      order by a.id
      for update of a`,
@@ -87,7 +118,7 @@ export async function createPendingOrder(
       issue: classifyCartRow(
         {
           artworkId: r.artwork_id,
-          artwork: { sellerId: r.seller_id, status: r.status, isPublic: r.is_public, sellerPublished: Boolean(r.seller_published), pricePaise: r.price, exhibitionLocked: r.exhibition_locked },
+          artwork: { sellerId: r.seller_id, status: r.status, isPublic: r.is_public, sellerPublished: Boolean(r.seller_published), pricePaise: r.price, exhibitionLocked: r.exhibition_locked, blocked: r.blocked },
         },
         buyer.id
       ),
@@ -104,8 +135,10 @@ export async function createPendingOrder(
   const lines: CartLine[] = rows.map((r) => ({
     artworkId: r.artwork_id,
     sellerId: r.seller_id,
-    unitPricePaise: r.price!,
+    unitPricePaise: offer && r.artwork_id === offer.artworkId ? offer.amountPaise : r.price!,
     curatorUserId: r.curator_user_id,
+    // §A15: the facilitator is recorded on the order from the work's active consignment.
+    facilitator: facilitatorFromRow(r),
   }));
   const groups = groupBySeller(lines, policy.split, settings.flatShippingPaise);
   const totals = checkoutTotals(groups);
@@ -124,25 +157,34 @@ export async function createPendingOrder(
      values ($1, $2, $3, $4, $5, 'pending_payment', $6, $7, 0, $8, $9, $10, $11)`,
     [orderId, orderNumber, buyer.id, buyer.email, address.phone, totals.subtotalPaise, totals.shippingPaise, totals.totalPaise, JSON.stringify(address), idempotencyKey, expiresAt]
   );
-  await recordOrderEvent(client, { orderId, sellerOrderId: null, from: null, to: "pending_payment", actorId: buyer.id, note: "Checkout started" });
+  await recordOrderEvent(client, { orderId, sellerOrderId: null, from: null, to: "pending_payment", actorId: buyer.id, note: offer ? "Checkout started for an accepted offer" : "Checkout started" });
+  if (offerId) {
+    const used = await client.query(`update artwork_offers set used_order_id = $2 where id = $1 and used_order_id is null`, [offerId, orderId]);
+    if (used.rowCount !== 1) throw new PreconditionError("This offer was just used. Please try again.");
+  }
 
   const titles = new Map(rows.map((r) => [r.artwork_id, r]));
   for (const g of groups) {
     const soId = newId("sord");
     await client.query(
       `insert into seller_orders (id, order_id, seller_id, status, subtotal_paise, shipping_paise, total_paise,
-                                  platform_fee_paise, curator_fee_paise, seller_net_paise, commission_policy_version_id)
-       values ($1, $2, $3, 'pending_payment', $4, $5, $6, $7, $8, $9, $10)`,
-      [soId, orderId, g.sellerId, g.subtotalPaise, g.shippingPaise, g.totalPaise, g.platformFeePaise, g.curatorFeePaise, g.sellerNetPaise, policy.id]
+                                  platform_fee_paise, curator_fee_paise, facilitator_fee_paise, seller_net_paise, commission_policy_version_id)
+       values ($1, $2, $3, 'pending_payment', $4, $5, $6, $7, $8, $9, $10, $11)`,
+      [soId, orderId, g.sellerId, g.subtotalPaise, g.shippingPaise, g.totalPaise, g.platformFeePaise, g.curatorFeePaise, g.facilitatorFeePaise, g.sellerNetPaise, policy.id]
     );
     await recordOrderEvent(client, { orderId, sellerOrderId: soId, from: null, to: "pending_payment", actorId: buyer.id });
     for (const l of g.lines) {
       const src = titles.get(l.artworkId)!;
       await client.query(
         `insert into order_items (id, order_id, seller_order_id, artwork_id, seller_id, title_snapshot, image_snapshot, unit_price_paise,
-                                  platform_fee_paise, curator_user_id, curator_fee_paise, seller_net_paise)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-        [newId("oit"), orderId, soId, l.artworkId, l.sellerId, src.title, src.image, l.unitPricePaise, l.platformFeePaise, l.curatorUserId, l.curatorFeePaise, l.sellerNetPaise]
+                                  platform_fee_paise, curator_user_id, curator_fee_paise, facilitator_user_id, consignment_id,
+                                  facilitator_fee_paise, seller_net_paise)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+        [
+          newId("oit"), orderId, soId, l.artworkId, l.sellerId, src.title, src.image, l.unitPricePaise, l.platformFeePaise,
+          l.curatorUserId, l.curatorFeePaise, l.facilitator?.userId ?? null, l.facilitator?.consignmentId ?? null,
+          l.facilitatorFeePaise, l.sellerNetPaise,
+        ]
       );
     }
   }
@@ -179,6 +221,8 @@ export async function releasePendingOrder(
     await releaseArtworks(client, so.id);
   }
   await client.query(`update orders set status = $2, updated_at = now() where id = $1`, [orderId, to]);
+  // An unpaid checkout that lapses gives its accepted offer back (the pay window still applies).
+  await client.query(`update artwork_offers set used_order_id = null where used_order_id = $1`, [orderId]);
   await recordOrderEvent(client, { orderId, sellerOrderId: null, from: "pending_payment", to, actorId: actor.id });
   return true;
 }

@@ -1,13 +1,13 @@
+import { randomBytes } from "node:crypto";
 import { NextRequest } from "next/server";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { actAs } from "@/test/db-setup";
 import { makeArtwork, makeBooking, makeProfile, makeSlots, makeUser, purgeTestData, q, tid } from "@/test/fixtures";
 
-// BC-3.09/3.10: an 'nfc' tag's UID must be real hex (it derives the tag's
-// KMS-diversified keys) — tid()'s own id text isn't hex, so nfc fixtures in
-// this file need a distinct hex UID instead.
-const hexUid = () => Buffer.from(tid("uid")).toString("hex");
+// BC-3.09/3.10: an 'nfc' tag's UID is 7 bytes of hex (it derives the tag's
+// KMS-diversified keys), so nfc fixtures need a random one of that shape.
+const hexUid = () => `04${randomBytes(6).toString("hex")}`;
 
 /**
  * SEC-2.01 / SEC-2.02: a cross-cutting BOLA/IDOR regression sweep.

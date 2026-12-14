@@ -5,6 +5,7 @@ import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import type { MarketplaceItem } from "@/features/marketplace/actions";
 import { getSql } from "@/lib/db";
 import { db } from "@/lib/db/index";
+import { notBlocked } from "@/features/marketplace/not-blocked";
 import { artistProfiles, artworks } from "@/lib/db/schema";
 
 /**
@@ -32,6 +33,7 @@ const listed = [
   eq(artworks.isPublic, true),
   eq(artworks.status, "available"),
   eq(artistProfiles.published, true),
+  notBlocked,
 ];
 
 const CARD = {

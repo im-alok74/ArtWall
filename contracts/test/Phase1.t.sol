@@ -40,8 +40,10 @@ contract Phase1Test is Test {
         );
         vm.startPrank(admin);
         rev.setRegistries(address(art), address(wall));
-        wall.grantRole(wall.OPERATOR_ROLE(), address(rev)); // distributor records sales on the wall
+        wall.grantRole(wall.RECORDER_ROLE(), address(rev)); // distributor records sales on the wall
         art.setMerkleVerifier(address(mv));
+        vm.etch(address(0xC0A), hex"00"); // stands in for the deployed ArtwallCOA
+        art.setAllowedCoa(address(0xC0A));
         vm.stopPrank();
     }
 
@@ -227,6 +229,26 @@ contract Phase1Test is Test {
         vm.stopPrank();
     }
 
+    function test_linkCoa_onlyFromTheAllowedCoa() public {
+        _reg(1, 0);
+        address other = address(new ArtworkRegistry()); // any contract that is not the allowed COA
+        vm.prank(operator);
+        vm.expectRevert(abi.encodeWithSelector(ArtworkRegistry.CoaNotAllowed.selector, other));
+        art.linkCoa(1, other, 1);
+    }
+
+    function test_setAllowedCoa_adminOnly_andMustBeAContract() public {
+        vm.prank(operator);
+        vm.expectRevert(ArtwallUpgradeable.NotAdmin.selector);
+        art.setAllowedCoa(address(0xC0A));
+        vm.startPrank(admin);
+        vm.expectRevert(ArtworkRegistry.ZeroAddress.selector);
+        art.setAllowedCoa(address(0));
+        vm.expectRevert(abi.encodeWithSelector(ArtworkRegistry.CoaNotAllowed.selector, address(0xDEAD)));
+        art.setAllowedCoa(address(0xDEAD)); // no code
+        vm.stopPrank();
+    }
+
     function test_tokenIdZeroRejected_soTagCannotRebind() public {
         vm.prank(operator);
         vm.expectRevert(ArtworkRegistry.ZeroTokenId.selector);
@@ -234,7 +256,7 @@ contract Phase1Test is Test {
     }
 
     function _leaf(uint256 id, bytes32 tag) internal view returns (bytes32) {
-        return keccak256(abi.encode(id, artist, META, tag));
+        return art.lazyMintLeaf(id, artist, META, tag, artist, 0);
     }
 
     function test_registerWithProof_happyAndRejects() public {
@@ -273,7 +295,8 @@ contract Phase1Test is Test {
         vm.expectRevert(bytes("dimensions must be nonzero"));
         wall.updateSlot(7, 0, 900);
 
-        vm.startPrank(operator);
+        // Sales are recorded by the distributor (RECORDER_ROLE), never the operator.
+        vm.startPrank(address(rev));
         wall.recordSale(7, 100);
         wall.recordSale(7, 250);
         vm.stopPrank();
@@ -309,5 +332,26 @@ contract Phase1Test is Test {
         vm.prank(admin);
         vm.expectRevert(RevenueDistributor.ZeroAddress.selector);
         rev.setRegistries(address(0), address(wall));
+    }
+
+    /// Rule 29: every recorded settlement appends to the artwork's price
+    /// history (in paise), oldest first, and the wei history stays untouched.
+    function test_recordSettlement_appendsPaisePriceHistory() public {
+        _reg(1, 400);
+        vm.startPrank(operator);
+        rev.recordSettlement(keccak256("p1"), 1, 25_000_00, RevenueDistributor.SaleType.Primary, 0, _bps(2000, 8000, 0, 0, 0));
+        vm.warp(block.timestamp + 30 days);
+        rev.recordSettlement(keccak256("p2"), 1, 40_000_00, RevenueDistributor.SaleType.Secondary, 0, _bps(2000, 7600, 0, 0, 400));
+        vm.stopPrank();
+
+        RevenueDistributor.PricePoint[] memory h = rev.settlementPriceHistory(1);
+        assertEq(h.length, 2);
+        assertEq(h[0].amountMinor, 25_000_00);
+        assertEq(h[0].saleId, keccak256("p1"));
+        assertEq(uint8(h[0].saleType), uint8(RevenueDistributor.SaleType.Primary));
+        assertEq(h[1].amountMinor, 40_000_00);
+        assertEq(uint8(h[1].saleType), uint8(RevenueDistributor.SaleType.Secondary));
+        assertGt(h[1].at, h[0].at);
+        assertEq(rev.priceHistory(1).length, 0, "paise never mixed into the wei history");
     }
 }

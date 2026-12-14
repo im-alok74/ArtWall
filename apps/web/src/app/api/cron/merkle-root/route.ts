@@ -1,9 +1,11 @@
+import { pipelineState } from "@/features/blockchain/pipeline-pause";
 import { eq, and } from "drizzle-orm";
 
 import { runCron } from "@/lib/cron";
 import { db } from "@/lib/db/index";
 import { merkleRoots } from "@/lib/db/schema";
 import { commitPendingMerkleRoot } from "@/features/coa/merkle-commit";
+import { anchorTargetFor } from "@/features/coa/anchor-plan";
 import { submitRootOnChain, recordOnChainProvenance, retryFailedRoots } from "@/features/blockchain/gateway";
 import { publicClientFor, DEFAULT_CHAIN_ID } from "@/lib/blockchain/chain";
 import type { Hex } from "viem";
@@ -54,11 +56,17 @@ async function confirmSubmittedRoots(): Promise<number> {
 export async function GET(request: Request) {
   return runCron("merkle-root", request, async () => {
     const confirmed = await confirmSubmittedRoots();
+    // 0111: paused by an admin. Roots already sent are still confirmed (a read);
+    // nothing new is batched or anchored until it is resumed.
+    const pause = await pipelineState();
+    if (pause.paused) return { processed: 0, errors: 0, root: null, confirmed, skipped: "paused", reason: pause.reason };
     // BC-2.06: give previously-failed anchors (RPC outage, transient signer
     // error) another shot before batching a new root — same cron, bounded.
     const retried = await retryFailedRoots();
 
-    const result = await commitPendingMerkleRoot();
+    // Bible §14: with MERKLE_VERIFIER_ADDRESS set, roots go to MerkleVerifier, one per
+    // UTC day and v2 leaves only; otherwise the legacy ArtwallCOA.commitRoot anchor.
+    const result = await commitPendingMerkleRoot({ anchorTarget: anchorTargetFor(process.env) });
     if (!result) return { processed: 0, errors: 0, root: null, confirmed, retried };
 
     let errors = 0;

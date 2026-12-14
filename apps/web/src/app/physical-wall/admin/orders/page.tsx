@@ -67,7 +67,7 @@ export default async function MarketplaceOrdersAdminPage() {
                     {p.payeeName} ({p.payeeKind}){!p.identityVerified && <span className="text-destructive"> · identity not verified</span>}
                   </td>
                   <td>{formatINR(p.amountPaise)}</td>
-                  <td>{p.status === "paid" ? `Paid · ${p.utr}` : p.status}</td>
+                  <td>{p.statusLabel}</td>
                   <td>{p.status === "owed" && <PayoutForm payoutId={p.id} identityVerified={p.identityVerified} />}</td>
                 </tr>
               ))}

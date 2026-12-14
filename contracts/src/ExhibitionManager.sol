@@ -42,6 +42,13 @@ contract ExhibitionManager is ArtwallUpgradeable {
     ///      can be rotated independently of the key that writes records.
     bytes32 public constant ATTESTOR_ROLE = keccak256("ATTESTOR_ROLE");
 
+    /// @notice Ceiling on how far ahead one attestation may run. Without it a
+    ///         single bad write, or a leaked attestor key, could mark an
+    ///         artwork eligible for decades and defeat the expiry §119 relies
+    ///         on. Constant for the same reason as UPGRADE_DELAY: a key should
+    ///         not be able to widen its own limit.
+    uint64 public constant MAX_ATTESTATION_TTL = 365 days;
+
     enum Status {
         None,
         Scheduled,
@@ -69,6 +76,11 @@ contract ExhibitionManager is ArtwallUpgradeable {
     /// @notice Slot => currently scheduled-or-active exhibition id (0 = free).
     mapping(uint256 => uint256) public activeExhibitionOfSlot;
     uint256 public totalExhibitions;
+    /// @notice Artwork token id => its currently scheduled-or-active
+    ///         exhibition id (0 = free). One physical work hangs in one place
+    ///         at a time (Bible §0, rule 23). Appended after the original
+    ///         storage so an upgrade keeps every existing slot in place.
+    mapping(uint256 => uint256) public activeExhibitionOfArtwork;
 
     event EligibilityAttested(uint256 indexed artworkTokenId, uint64 eligibleUntil);
     event EligibilityRevoked(uint256 indexed artworkTokenId);
@@ -85,6 +97,11 @@ contract ExhibitionManager is ArtwallUpgradeable {
     error SlotNotAvailable(uint256 slotId);
     error BadWindow(uint64 startAt, uint64 endAt);
     error IllegalTransition(Status from, Status to);
+    error AttestationTooLong(uint64 until, uint64 maxUntil);
+    error WindowOver(uint256 exhibitionId, uint64 endAt);
+    error ArtworkAlreadyExhibiting(uint256 artworkTokenId, uint256 exhibitionId);
+    error NotStartedUseCancel(uint256 exhibitionId, uint64 startAt);
+    error NotStarted(uint256 exhibitionId, uint64 startAt);
 
     function initialize(address admin, address operator, address wallRegistry_, address artworkRegistry_)
         external
@@ -104,10 +121,12 @@ contract ExhibitionManager is ArtwallUpgradeable {
      *         both physically bound and blockchain-approved, valid until
      *         `until`. The chain does not and cannot re-derive this.
      */
-    function attestEligibility(uint256 artworkTokenId, uint64 until) external whenNotPaused {
+    function attestEligibility(uint256 artworkTokenId, uint64 until) external whenNotPaused rateLimited {
         if (!hasRole(ATTESTOR_ROLE, msg.sender)) revert NotAttestor();
         if (!artworkRegistry.exists(artworkTokenId)) revert UnknownArtwork(artworkTokenId);
         require(until > block.timestamp, "attestation already expired");
+        uint64 maxUntil = uint64(block.timestamp) + MAX_ATTESTATION_TTL;
+        if (until > maxUntil) revert AttestationTooLong(until, maxUntil);
         eligibleUntil[artworkTokenId] = until;
         emit EligibilityAttested(artworkTokenId, until);
     }
@@ -137,12 +156,18 @@ contract ExhibitionManager is ArtwallUpgradeable {
         uint256 artworkTokenId,
         uint64 startAt,
         uint64 endAt
-    ) external whenNotPaused onlyOperator {
+    ) external whenNotPaused onlyOperator rateLimited {
         if (_exhibitions[exhibitionId].status != Status.None) revert ExhibitionAlreadyExists(exhibitionId);
+
         if (!isEligible(artworkTokenId)) revert ArtworkNotEligible(artworkTokenId);
         if (!wallRegistry.isActive(slotId)) revert SlotNotAvailable(slotId);
         if (activeExhibitionOfSlot[slotId] != 0) revert SlotNotAvailable(slotId);
+        uint256 busy = activeExhibitionOfArtwork[artworkTokenId];
+        if (busy != 0) revert ArtworkAlreadyExhibiting(artworkTokenId, busy);
         if (endAt <= startAt) revert BadWindow(startAt, endAt);
+        // A window that has already closed would hold the slot and the artwork
+        // until someone cancelled it, for an exhibition that can never run.
+        if (endAt <= block.timestamp) revert BadWindow(startAt, endAt);
 
         _exhibitions[exhibitionId] = Exhibition({
             slotId: slotId,
@@ -152,6 +177,7 @@ contract ExhibitionManager is ArtwallUpgradeable {
             status: Status.Scheduled
         });
         activeExhibitionOfSlot[slotId] = exhibitionId;
+        activeExhibitionOfArtwork[artworkTokenId] = exhibitionId;
         totalExhibitions++;
 
         emit ExhibitionScheduled(exhibitionId, slotId, artworkTokenId, startAt, endAt);
@@ -161,36 +187,60 @@ contract ExhibitionManager is ArtwallUpgradeable {
 
     /// @notice Scheduled -> Active. Re-checks eligibility: an artwork whose
     ///         attestation lapsed between scheduling and hanging must not go
-    ///         up.
-    function activate(uint256 exhibitionId) external whenNotPaused onlyOperator {
+    ///         up. A window that has already closed cannot be activated
+    ///         either; it has to be ended or cancelled instead.
+    function activate(uint256 exhibitionId) external whenNotPaused onlyOperator rateLimited {
         Exhibition storage e = _requireExhibition(exhibitionId);
         if (e.status != Status.Scheduled) revert IllegalTransition(e.status, Status.Active);
+        // Hanging early would leave a record that is Active before its window,
+        // which then could not be ended (end() refuses a window that has not
+        // started) and would have to be wrongly marked Cancelled (rule 30).
+        if (block.timestamp < e.startAt) revert NotStarted(exhibitionId, e.startAt);
+        if (block.timestamp >= e.endAt) revert WindowOver(exhibitionId, e.endAt);
         if (!isEligible(e.artworkTokenId)) revert ArtworkNotEligible(e.artworkTokenId);
         e.status = Status.Active;
         emit ExhibitionStatusChanged(exhibitionId, Status.Active);
     }
 
-    /// @notice Scheduled|Active -> Ended. Frees the slot; the record stays.
-    function end(uint256 exhibitionId) external whenNotPaused onlyOperator {
+    /// @notice Scheduled|Active -> Ended. Frees the slot and the artwork; the
+    ///         record stays. An exhibition whose window has not started yet
+    ///         cannot be "ended" (that would write an endAt before its
+    ///         startAt); it never happened, so it is cancelled instead.
+    function end(uint256 exhibitionId) external whenNotPaused onlyOperator rateLimited {
         Exhibition storage e = _requireExhibition(exhibitionId);
         if (e.status != Status.Scheduled && e.status != Status.Active) {
             revert IllegalTransition(e.status, Status.Ended);
         }
+        // Only a Scheduled exhibition can still be before its start; activate()
+        // refuses to run early, so an Active one has always started.
+        if (e.status == Status.Scheduled && block.timestamp < e.startAt) {
+            revert NotStartedUseCancel(exhibitionId, e.startAt);
+        }
         e.status = Status.Ended;
         e.endAt = uint64(block.timestamp);
-        delete activeExhibitionOfSlot[e.slotId];
+        _release(e, exhibitionId);
         emit ExhibitionStatusChanged(exhibitionId, Status.Ended);
     }
 
-    /// @notice Scheduled|Active -> Cancelled. Frees the slot; the record stays.
-    function cancel(uint256 exhibitionId) external whenNotPaused onlyOperator {
+    /// @notice Scheduled|Active -> Cancelled. Frees the slot and the artwork;
+    ///         the record stays.
+    function cancel(uint256 exhibitionId) external whenNotPaused onlyOperator rateLimited {
         Exhibition storage e = _requireExhibition(exhibitionId);
         if (e.status != Status.Scheduled && e.status != Status.Active) {
             revert IllegalTransition(e.status, Status.Cancelled);
         }
         e.status = Status.Cancelled;
-        delete activeExhibitionOfSlot[e.slotId];
+        _release(e, exhibitionId);
         emit ExhibitionStatusChanged(exhibitionId, Status.Cancelled);
+    }
+
+    /// @dev Free the slot and the artwork held by `exhibitionId`. Each pointer
+    ///      is cleared only if it still names this exhibition.
+    function _release(Exhibition storage e, uint256 exhibitionId) private {
+        if (activeExhibitionOfSlot[e.slotId] == exhibitionId) delete activeExhibitionOfSlot[e.slotId];
+        if (activeExhibitionOfArtwork[e.artworkTokenId] == exhibitionId) {
+            delete activeExhibitionOfArtwork[e.artworkTokenId];
+        }
     }
 
     function getExhibition(uint256 exhibitionId) external view returns (Exhibition memory) {

@@ -103,11 +103,15 @@ export interface ExhibitFacts {
 export interface SecondarySellFacts {
   trust: TrustDimensions;
   isPublished: boolean;
+  /** A live staff block on the artwork. */
+  artworkBlocked: boolean;
 }
 export interface ListFacts {
   trust: TrustDimensions;
   isPublished: boolean;
   alreadyListed: boolean;
+  /** A live staff block on the artwork. */
+  artworkBlocked: boolean;
 }
 export interface MintFacts {
   trust: TrustDimensions;
@@ -162,6 +166,7 @@ export function canExhibit(facts: ExhibitFacts): Decision {
 /** BE-3.02: secondary sale requires a published, identity-verified, COA'd work. */
 export function canSecondarySell(facts: SecondarySellFacts): Decision {
   const reasons: ReasonCode[] = [];
+  if (facts.artworkBlocked) reasons.push("ARTWORK_BLOCKED");
   if (!facts.isPublished) reasons.push("ARTWORK_NOT_PUBLISHED");
   if (!facts.trust.identityVerified) reasons.push("IDENTITY_NOT_VERIFIED");
   if (!facts.trust.coaIssued) reasons.push("COA_NOT_ISSUED");
@@ -171,6 +176,7 @@ export function canSecondarySell(facts: SecondarySellFacts): Decision {
 /** BE-3.02: marketplace listing requires publish + identity + curation sign-off. */
 export function canList(facts: ListFacts): Decision {
   const reasons: ReasonCode[] = [];
+  if (facts.artworkBlocked) reasons.push("ARTWORK_BLOCKED");
   if (!facts.isPublished) reasons.push("ARTWORK_NOT_PUBLISHED");
   if (!facts.trust.identityVerified) reasons.push("IDENTITY_NOT_VERIFIED");
   if (!facts.trust.curationApproved) reasons.push("CURATION_NOT_APPROVED");

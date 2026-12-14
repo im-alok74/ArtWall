@@ -34,6 +34,12 @@
 /** @type {Job[]} */
 export const JOBS = [
   {
+    name: "wishlist-price-sweep",
+    path: "/api/cron/wishlist-price-sweep",
+    schedule: "45 0 * * *",
+    note: "Queues price-change notifications for saved works into the outbox. Before deliver-notifications so they go out the same night.",
+  },
+  {
     name: "deliver-notifications",
     path: "/api/cron/deliver-notifications",
     schedule: "0 1 * * *",

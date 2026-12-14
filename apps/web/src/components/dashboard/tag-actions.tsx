@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
 import { setArtworkPublic } from "@/app/actions/artworks";
+import { DECLARATION_TEXT } from "@/features/artworks/declaration";
 import {
   bindTagToArtwork,
   createTag,
@@ -34,7 +35,15 @@ function useAction() {
   return { pending, error, run };
 }
 
-export function CreateTagForm({ artworks }: { artworks: Artwork[] }) {
+/** The chain accepts one NFC tag per artwork and never rebinds, so ask before it is sent. */
+function confirmPermanentBind(artworks: Artwork[], artworkId: string) {
+  const title = artworks.find((a) => a.id === artworkId)?.title ?? "this artwork";
+  return window.confirm(
+    `Bind this NFC tag to "${title}"? This is permanent: it is also recorded on the blockchain. Unbinding here will not remove it, and neither the tag nor the artwork can be paired with another one there.`,
+  );
+}
+
+export function CreateTagForm({ artworks, onChain }: { artworks: Artwork[]; onChain: boolean }) {
   const { pending, error, run } = useAction();
   return (
     <form
@@ -43,12 +52,11 @@ export function CreateTagForm({ artworks }: { artworks: Artwork[] }) {
         e.preventDefault();
         const form = e.currentTarget;
         const f = new FormData(form);
+        const tagType = f.get("tagType") === "nfc" ? "nfc" : "qr";
+        const artworkId = String(f.get("artworkId") || "") || undefined;
+        if (onChain && tagType === "nfc" && artworkId && !confirmPermanentBind(artworks, artworkId)) return;
         run(async () => {
-          const result = await createTag({
-            tagType: f.get("tagType") === "nfc" ? "nfc" : "qr",
-            tagUid: String(f.get("tagUid")).trim(),
-            artworkId: String(f.get("artworkId") || "") || undefined,
-          });
+          const result = await createTag({ tagType, tagUid: String(f.get("tagUid")).trim(), artworkId });
           if (result.ok) form.reset();
           return result;
         }, "Could not register this tag. Is the UID already in use?");
@@ -91,11 +99,14 @@ export function TagRowControls({
   artworkId,
   artworkIsPublic,
   artworks,
+  onChain,
 }: {
   tagId: string;
   artworkId: string | null;
   artworkIsPublic: boolean | null;
   artworks: Artwork[];
+  /** True when binding this tag writes to the chain (an NFC tag with the chain switched on). */
+  onChain: boolean;
 }) {
   const { pending, error, run } = useAction();
   const [target, setTarget] = useState("");
@@ -113,10 +124,11 @@ export function TagRowControls({
                 disabled={pending}
                 onChange={(e) => {
                   const next = e.target.checked;
+                  if (next && !window.confirm(DECLARATION_TEXT)) return;
                   setIsPublic(next);
                   run(async () => {
                     try {
-                      await setArtworkPublic(artworkId, next);
+                      await setArtworkPublic(artworkId, next, next);
                     } catch (err) {
                       setIsPublic(!next);
                       throw err;
@@ -153,9 +165,10 @@ export function TagRowControls({
             <button
               type="button"
               disabled={pending || !target}
-              onClick={() =>
-                run(() => bindTagToArtwork(tagId, target), "Could not bind.")
-              }
+              onClick={() => {
+                if (onChain && !confirmPermanentBind(artworks, target)) return;
+                run(() => bindTagToArtwork(tagId, target), "Could not bind.");
+              }}
               className="border-studio-border text-studio-ink rounded-xl border px-3 py-2 text-sm font-semibold disabled:opacity-60"
             >
               Bind

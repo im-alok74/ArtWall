@@ -63,6 +63,16 @@ describe("Merkle anchoring (BE-2.16 / BE-2.17)", () => {
     expect(Math.max(...lengths)).toBeLessThanOrEqual(4);
   });
 
+  it("the public proof carries no transaction hash, even once the root is anchored", async () => {
+    const [c] = await certificatesWithCommitments(1);
+    const result = await commitPendingMerkleRoot();
+    await q(`update merkle_roots set tx_hash = '0xroottx' where id = $1`, [result!.rootId]);
+    const body = await (await proofFor(c.certId)).json();
+    expect(body.verified).toBe(true);
+    expect(body).not.toHaveProperty("rootTxHash");
+    expect(JSON.stringify(body)).not.toContain("0xroottx");
+  });
+
   it("404 before batching, 400 for a junk id", async () => {
     const [c] = await certificatesWithCommitments(1);
     expect((await proofFor(c.certId)).status).toBe(404);

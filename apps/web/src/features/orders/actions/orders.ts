@@ -175,7 +175,7 @@ export async function markPayoutPaid(raw: unknown): Promise<Result<null>> {
       if (payout.status !== "owed") throw new PreconditionError(`That payout is already ${payout.status}.`);
       const idv = await client.query<{ identity_verified: boolean }>(`select identity_verified from "user" where id = $1`, [payout.payee_user_id]);
       if (!idv.rows[0]?.identity_verified) throw new PreconditionError("The payee's identity is not verified yet, so they cannot be paid.");
-      await client.query(`update payouts set status = 'paid', utr = $2, approved_by = $3, paid_at = now(), updated_at = now() where id = $1`, [
+      await client.query(`update payouts set status = 'paid', settled_via = 'bank', utr = $2, approved_by = $3, paid_at = now(), updated_at = now() where id = $1`, [
         input.payoutId,
         input.utr,
         admin.id,

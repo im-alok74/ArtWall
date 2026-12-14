@@ -1,7 +1,9 @@
 import "server-only";
 
 import type { Address } from "@/features/orders/address";
+import { COA_ISSUED_STATUSES } from "@/features/policy/trust";
 import { pool } from "@/lib/db/index";
+import { payoutStatusLabel } from "@/features/rang/rang";
 
 /**
  * Read models for the buyer, seller and Finance pages. Plain server functions
@@ -205,8 +207,11 @@ export async function getAdminOverview() {
      left join escrow_holds h on h.seller_order_id = so.id
      order by so.created_at desc limit 100`
   );
-  const payouts = await pool.query<{ id: string; payee_name: string | null; payee_kind: string; amount_paise: number; status: string; utr: string | null; verified: boolean; order_number: string }>(
-    `select py.id, u.name as payee_name, py.payee_kind, py.amount_paise, py.status, py.utr, u.identity_verified as verified, o.order_number
+  const payouts = await pool.query<{
+    id: string; payee_name: string | null; payee_kind: string; amount_paise: number; status: string; utr: string | null;
+    settled_via: string | null; verified: boolean; order_number: string;
+  }>(
+    `select py.id, u.name as payee_name, py.payee_kind, py.amount_paise, py.status, py.utr, py.settled_via, u.identity_verified as verified, o.order_number
      from payouts py join seller_orders so on so.id = py.seller_order_id join orders o on o.id = so.order_id
      left join "user" u on u.id = py.payee_user_id
      order by (py.status = 'owed') desc, py.created_at desc limit 100`
@@ -237,9 +242,59 @@ export async function getAdminOverview() {
       amountPaise: r.amount_paise,
       status: r.status,
       utr: r.utr,
+      settledVia: r.settled_via,
+      /** 0115: "Credited as Rang", "Paid by bank · UTR", "Owed" or "Held". */
+      statusLabel: payoutStatusLabel(r.status, r.settled_via, r.utr),
       identityVerified: r.verified,
       orderNumber: r.order_number,
     })),
     totals: { gmvPaise: Number(totals.rows[0].gmv), heldPaise: Number(totals.rows[0].held), owedPaise: Number(totals.rows[0].owed), stuckRefunds: totals.rows[0].stuck },
   };
+}
+
+export interface OwnedWork {
+  itemId: string;
+  orderNumber: string;
+  /** null when the work can no longer be opened publicly; the order snapshot is still shown. */
+  artworkId: string | null;
+  title: string;
+  imageUrl: string | null;
+  artistName: string | null;
+  pricePaidPaise: number;
+  /** Verification hash of the work's certificate, when it has one. */
+  certificateHash: string | null;
+}
+
+/** Works the buyer has paid for: lines of their own orders that are not unpaid, cancelled or refunded. */
+export async function getOwnedWorks(buyerId: string): Promise<OwnedWork[]> {
+  const { rows } = await pool.query<{
+    item_id: string; order_number: string; artwork_id: string | null; title: string; image: string | null;
+    artist_name: string | null; price: number; certificate_hash: string | null;
+  }>(
+    `select i.id as item_id, o.order_number,
+            case when a."isPublic" and p.published and not exists (select 1 from artwork_blocks b where b.artwork_id = a.id and b.lifted_at is null)
+                 then a.id end as artwork_id,
+            i.title_snapshot as title, i.image_snapshot as image, p."displayName" as artist_name, i.unit_price_paise as price,
+            (select c.metadata_hash from coa_certificates c
+              where c.artwork_id = i.artwork_id and c.status = any($2::text[]) order by c.issued_at desc nulls last, c.id limit 1) as certificate_hash
+     from orders o
+     join seller_orders so on so.order_id = o.id
+     join order_items i on i.seller_order_id = so.id
+     left join artworks a on a.id = i.artwork_id
+     left join artist_profiles p on p."userId" = i.seller_id
+     where o.buyer_id = $1 and i.active and so.status in ('paid', 'processing', 'shipped', 'delivered', 'completed')
+     order by o.created_at desc, i.id
+     limit 200`,
+    [buyerId, [...COA_ISSUED_STATUSES]]
+  );
+  return rows.map((r) => ({
+    itemId: r.item_id,
+    orderNumber: r.order_number,
+    artworkId: r.artwork_id,
+    title: r.title,
+    imageUrl: r.image,
+    artistName: r.artist_name,
+    pricePaidPaise: r.price,
+    certificateHash: r.certificate_hash,
+  }));
 }

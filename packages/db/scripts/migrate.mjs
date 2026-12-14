@@ -5,6 +5,7 @@
  * so a mid-file failure rolls back cleanly instead of leaving partial state.
  *
  * Usage:  node --env-file=.env scripts/migrate.mjs
+ *         ... --status   apply nothing; list pending files and exit 1 if there are any
  */
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -22,6 +23,18 @@ if (!process.env.DATABASE_URL) {
 
 // Plain TCP (pg), so the same script migrates Neon and a CI Postgres container.
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+
+if (process.argv.includes("--status")) {
+  const { rows } = await pool.query("select to_regclass('public._migrations') is not null as has");
+  const done = new Set(rows[0].has ? (await pool.query("select name from _migrations")).rows.map((r) => r.name) : []);
+  const pending = (await readdir(DIR)).filter((f) => f.endsWith(".sql")).sort().filter((f) => !done.has(f));
+  if (pending.length) console.log(`${pending.length} pending:`);
+  for (const f of pending) console.log(`  ${f}`);
+  if (!pending.length) console.log("Database is up to date.");
+  console.log(`(database host: ${new URL(process.env.DATABASE_URL).hostname})`);
+  await pool.end();
+  process.exit(pending.length ? 1 : 0);
+}
 
 // One runner at a time: two concurrent deploys must not apply the same file.
 // Session lock, so it needs a direct connection; pool.end() releases it.
