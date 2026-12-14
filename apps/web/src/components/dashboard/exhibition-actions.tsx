@@ -104,12 +104,16 @@ export function CreateExhibitionForm() {
 export function ExhibitionControls({
   exhibitionId,
   status,
+  kind,
   artworks,
   memberArtworks = [],
   eligibility = {},
 }: {
   exhibitionId: string;
   status: string;
+  /** An online (virtual) show publishes directly; a physical one goes live
+   *  only through venue review and a wall slot. */
+  kind: string;
   /** The artist's works not yet in this exhibition. */
   artworks: { id: string; title: string }[];
   /** Works already added to this exhibition. */
@@ -182,7 +186,7 @@ export function ExhibitionControls({
           </button>
         </div>
       )}
-      {status === "draft" && (
+      {status === "draft" && kind === "virtual" && (
         <button
           type="button"
           className="studio-button self-start"
@@ -199,7 +203,7 @@ export function ExhibitionControls({
           {pending ? "Working…" : "Publish"}
         </button>
       )}
-      {(status === "draft" || status === "changes_requested") && (
+      {kind !== "virtual" && (status === "draft" || status === "changes_requested") && (
         <button
           type="button"
           className="border-studio-border text-studio-ink self-start rounded-xl border px-3 py-2 text-sm font-semibold disabled:opacity-60"

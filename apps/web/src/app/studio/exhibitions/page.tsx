@@ -113,6 +113,7 @@ export default async function ExhibitionsPage() {
                 <ExhibitionControls
                   exhibitionId={item.id}
                   status={item.status}
+                  kind={item.kind}
                   artworks={artworks
                     .filter((a) => !inShow.includes(a.id))
                     .map((a) => ({ id: a.id, title: a.title }))}

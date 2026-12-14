@@ -46,8 +46,9 @@ import { isArtworkBlocked, loadTrustDimensions } from "@/features/policy/trust";
  * in lifecycle.ts and is written to the append-only exhibition_transitions
  * log with the reviewer's note.
  *
- * Additive: publishExhibition's direct draft -> published shortcut still
- * works; this is the reviewed route a venue show takes.
+ * This is the only route a physical (venue) show takes to go live:
+ * publishExhibition's direct draft -> published shortcut refuses physical
+ * shows and is for online (virtual) shows only.
  *
  * Reviewer role: curator_admin (super_admin passes every admin-role check).
  */
