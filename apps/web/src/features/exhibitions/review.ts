@@ -36,7 +36,7 @@ import {
 } from "@/features/physical-wall/actions/shared";
 import { canExhibit } from "@/features/policy/engine";
 import { logPolicyDecision } from "@/features/policy/log";
-import { isArtworkBlocked, loadTrustDimensions } from "@/features/policy/trust";
+import { isArtworkBlocked, isArtworkOptedOut, loadTrustDimensions } from "@/features/policy/trust";
 
 /**
  * The exhibition review path (Bible §40-41): an artist or curator SUBMITS a
@@ -46,8 +46,9 @@ import { isArtworkBlocked, loadTrustDimensions } from "@/features/policy/trust";
  * in lifecycle.ts and is written to the append-only exhibition_transitions
  * log with the reviewer's note.
  *
- * Additive: publishExhibition's direct draft -> published shortcut still
- * works; this is the reviewed route a venue show takes.
+ * This is the only route a physical (venue) show takes to go live:
+ * publishExhibition's direct draft -> published shortcut refuses physical
+ * shows and is for online (virtual) shows only.
  *
  * Reviewer role: curator_admin (super_admin passes every admin-role check).
  */
@@ -79,6 +80,10 @@ async function assertMembersEligible(exhId: string, kind: string, actorId: strin
     .where(eq(exhibitionArtworks.exhibitionId, exhId));
   if (members.length === 0) throw new PreconditionError("Add at least one artwork first.");
   for (const { artworkId } of members) {
+    // The artist opted this work out of exhibitions (same rule as direct publish).
+    if (await isArtworkOptedOut(artworkId)) {
+      throw new PreconditionError(`Artwork ${artworkId} is set to not be exhibited. Turn exhibitions back on for it first.`);
+    }
     const artworkBlocked = await isArtworkBlocked(artworkId);
     if (kind === "virtual") {
       if (artworkBlocked) throw new PreconditionError(`Artwork ${artworkId} is not eligible to exhibit: ARTWORK_BLOCKED.`);
