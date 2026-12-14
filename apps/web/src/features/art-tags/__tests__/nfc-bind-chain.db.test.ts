@@ -26,6 +26,8 @@ const queued = (artworkId: string) =>
     `select kind, status, idempotency_key, last_error from chain_outbox where idempotency_key = $1 or idempotency_key like $2 order by kind, created_at`,
     mine(artworkId),
   );
+const movedAlerts = (artworkId: string) =>
+  q<{ n: number }>(`select count(*)::int as n from pw_notifications where dedupe_key like $1`, [`chain.nfc-moved-tag:nfc:${tokenIdFor(artworkId)}:%`]).then((r) => r[0].n);
 const alerts = (artworkId: string) =>
   q<{ n: number }>(`select count(*)::int as n from pw_notifications where dedupe_key like $1`, [`chain.nfc-second-tag:nfc:${tokenIdFor(artworkId)}:%`]).then((r) => r[0].n);
 
@@ -39,7 +41,10 @@ afterAll(async () => {
   vi.unstubAllEnvs();
   for (const a of made) {
     await q(`delete from chain_outbox where idempotency_key = $1 or idempotency_key like $2`, mine(a));
-    await q(`delete from pw_notifications where dedupe_key like $1`, [`chain.nfc-second-tag:nfc:${tokenIdFor(a)}:%`]);
+    await q(`delete from pw_notifications where dedupe_key like $1 or dedupe_key like $2`, [
+      `chain.nfc-second-tag:nfc:${tokenIdFor(a)}:%`,
+      `chain.nfc-moved-tag:nfc:${tokenIdFor(a)}:%`,
+    ]);
   }
   await purgeTestData();
 });
@@ -134,4 +139,18 @@ describe("NFC bind -> chain outbox", () => {
     await drain();
     expect((await queued(artworkId)).find((r) => r.idempotency_key === rowA.idempotency_key)?.status).toBe("confirmed");
   }, 120_000);
+
+  it("a chip moved to another artwork alerts the admins (the chain never moves a chip)", async () => {
+    const user = await makeUser("artist");
+    const first = await makeArtwork(user.id);
+    const second = await makeArtwork(user.id);
+    made.push(first, second);
+    actAs(user);
+    const tag = await newTag({ tagType: "nfc", tagUid: hexUid(), artworkId: first });
+    expect((await unbindTag(tag)).ok).toBe(true);
+    expect((await bindTagToArtwork(tag, second)).ok).toBe(true);
+    expect(await movedAlerts(second)).toBe(1);
+    expect(await alerts(second)).toBe(0); // not a second chip for the second artwork
+    expect((await queued(second)).map((r) => r.kind)).toEqual(["artwork_register", "nfc_bind"]);
+  });
 });

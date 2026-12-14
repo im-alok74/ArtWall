@@ -19,6 +19,7 @@ const registryEvents = parseAbi([
   "event StatusUpdated(uint256 indexed tokenId, uint8 status)",
   "event RoyaltyUpdated(uint256 indexed tokenId, address receiver, uint96 bps)",
   "event NfcTagBound(uint256 indexed tokenId, bytes32 nfcTagUidHash)",
+  "event NfcTagReplaced(uint256 indexed tokenId, bytes32 indexed oldHash, bytes32 indexed newHash, uint8 reason)",
 ]);
 const distributorEvents = parseAbi([
   "event SettlementRecorded(bytes32 indexed saleId, uint256 indexed artworkTokenId, uint256 amountMinor, uint8 saleType, uint256 wallSlotId)",
