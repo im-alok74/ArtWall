@@ -87,8 +87,8 @@ export function pgOutboxStore(): OutboxStore {
       );
     },
     // §14: confirming the registration of a committed artwork redeems its v2 commitment, so
-    // trust and canExhibit see it on chain (status 'minted' needs the tx hash: 0029). Same
-    // statement as the confirm. A row confirmed as already applied has no tx hash; the
+    // trust and canExhibit see it on chain (status 'minted' needs the tx hash: 0029), and writes
+    // its "minted" provenance event. Same statement as the confirm. A row confirmed as already applied has no tx hash; the
     // indexer marks that commitment from the ArtworkRegistered log instead.
     async markConfirmed(id, now, blockNumber) {
       await sql.query(
@@ -96,12 +96,21 @@ export function pgOutboxStore(): OutboxStore {
            update chain_outbox set status = 'confirmed', confirmed_at = $2::timestamptz, block_number = $3,
              claimed_at = null, updated_at = now() where id = $1
            returning kind, payload, tx_hash
+         ), redeemed as (
+           update mint_commitments m set status = 'minted', mint_tx_hash = c.tx_hash
+             from c
+            where c.kind in ('artwork_register', 'artwork_register_proof') and c.tx_hash is not null
+              and m.artwork_id = c.payload->>'artworkId' and m.leaf_version = 2
+              and m.token_id = c.payload->>'tokenId' and m.status <> 'minted'
+           returning m.id, m.artwork_id, m.token_id, c.tx_hash
          )
-         update mint_commitments m set status = 'minted', mint_tx_hash = c.tx_hash
-           from c
-          where c.kind in ('artwork_register', 'artwork_register_proof') and c.tx_hash is not null
-            and m.artwork_id = c.payload->>'artworkId' and m.leaf_version = 2
-            and m.token_id = c.payload->>'tokenId' and m.status <> 'minted'`,
+         -- Rule 43: the commitment is redeemed on chain, so provenance records "minted" now (once:
+         -- only a commitment that was not yet minted reaches here).
+         insert into provenance_events (id, artwork_id, event_type, label, metadata, tx_hash)
+         select 'prov_' || substr(md5(r.id || ':minted'), 1, 20), r.artwork_id, 'minted', 'Registered on chain',
+                jsonb_build_object('mintCommitmentId', r.id, 'tokenId', r.token_id), r.tx_hash
+           from redeemed r
+         on conflict (id) do nothing`,
         [id, now.toISOString(), blockNumber],
       );
     },

@@ -79,4 +79,17 @@ describe("indexer store (0112)", () => {
     expect(await store.apply(rows, 60, "0xhash60")).toBe(1);
     expect(await q(`select status, mint_tx_hash from mint_commitments where id = $1`, [commitmentId])).toEqual([{ status: "minted", mint_tx_hash: regTx }]);
   });
+
+  it("knows the Merkle roots the app posted, case-insensitively, and no others", async () => {
+    const rootId = tid("mr");
+    const root = `0x${randomBytes(32).toString("hex")}`;
+    await q(`insert into merkle_roots (id, root_hash, leaf_count, status) values ($1, $2, 1, 'confirmed')`, [rootId, root]);
+    try {
+      const other = `0x${randomBytes(32).toString("hex")}`;
+      const known = await pgIndexerStore(cursor).knownRoots!([root.toUpperCase().replace("0X", "0x"), other]);
+      expect([...known]).toEqual([root.toLowerCase()]);
+    } finally {
+      await q(`delete from merkle_roots where id = $1`, [rootId]);
+    }
+  });
 });

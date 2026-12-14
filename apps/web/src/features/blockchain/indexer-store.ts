@@ -33,6 +33,14 @@ export function pgIndexerStore(cursorName: string = CURSOR): IndexerStore {
       for (const r of rows) out.set(r.idempotency_key.slice("artwork:".length), r.artwork_id);
       return out;
     },
+    // The roots this app anchored itself (lowercase), so a RootPosted from anyone else stands out.
+    async knownRoots(roots: string[]) {
+      if (!roots.length) return new Set<string>();
+      const rows = (await sql.query(`select lower(root_hash) as root from merkle_roots where lower(root_hash) = any($1::text[])`, [
+        roots.map((r) => r.toLowerCase()),
+      ])) as { root: string }[];
+      return new Set(rows.map((r) => r.root));
+    },
     // The app scheduled each exhibition through the outbox with the token in its payload.
     async resolveExhibitions(exhibitionIds) {
       const out = new Map<string, string>();
@@ -71,6 +79,14 @@ export function pgIndexerStore(cursorName: string = CURSOR): IndexerStore {
              from jsonb_to_recordset($1::jsonb) as r(artwork_id text, event_type text, tx_hash text, metadata jsonb)
             where r.event_type = 'registered' and m.artwork_id = r.artwork_id and m.leaf_version = 2
               and m.token_id is not null and m.status <> 'minted'
+           returning m.id, m.artwork_id, m.token_id, r.tx_hash
+         ), minted as (
+           -- Rule 43: "minted" provenance, written once when the commitment is redeemed (same id as the outbox path).
+           insert into provenance_events (id, artwork_id, event_type, label, metadata, tx_hash)
+           select 'prov_' || substr(md5(id || ':minted'), 1, 20), artwork_id, 'minted', 'Registered on chain',
+                  jsonb_build_object('mintCommitmentId', id, 'tokenId', token_id), tx_hash
+             from redeemed
+           on conflict (id) do nothing
          ), cur as (
            insert into chain_index_cursor (name, last_block, last_hash) values ($2, $3, $4)
            on conflict (name) do update
