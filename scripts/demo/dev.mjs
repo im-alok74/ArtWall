@@ -3,15 +3,44 @@
 // The deployed app runs these jobs from a scheduler (apps/api); locally this
 // script calls the same cron endpoints so chain writes, the indexer and the
 // daily Merkle anchor actually happen while you click through the demo.
+//
+//   pnpm demo:dev     next dev (Turbopack). Hot reload, but it compiles every
+//                     page on first visit and can take several GB.
+//   pnpm demo:start   low-memory mode: one production build (webpack, Node
+//                     heap capped), then `next start`, which stays around
+//                     200-300 MB. Rebuilds only when the code or the demo
+//                     settings changed. `--rebuild` forces a build.
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
-import { ENV_FILE, ROOT, fail, has, log, readEnvFile, run } from "./lib.mjs";
+import { ENV_FILE, ROOT, STATE_DIR, fail, has, log, readEnvFile, run } from "./lib.mjs";
 import { ensureChain } from "./chain.mjs";
+
+const PROD = process.argv.includes("--prod");
+const FORCE_BUILD = process.argv.includes("--rebuild");
+const WEB = join(ROOT, "apps", "web");
+// Heap caps for Node. Turbopack's compiler is native and ignores these, which
+// is why the low-memory build uses webpack.
+const BUILD_HEAP_MB = process.env.DEMO_BUILD_HEAP_MB ?? "1536";
+const SERVE_HEAP_MB = process.env.DEMO_SERVE_HEAP_MB ?? "1024";
 
 const env = readEnvFile(ENV_FILE);
 if (!env.CRON_SECRET) fail("apps/web/.env.development.local is missing. Run `pnpm demo:up` first.");
-if (!has("docker", ["info"])) fail("Docker is not running. Start Docker Desktop first.");
 
+const shell = process.platform === "win32";
+
+// `next build` and `next start` run with NODE_ENV=production, so Next never
+// reads .env.development.local. Hand the demo settings over as process
+// environment instead; process env also wins over anything in apps/web/.env.
+const prodEnv = { ...process.env, ...env, NODE_ENV: "production", NEXT_TELEMETRY_DISABLED: "1" };
+
+// Build before Docker's services start: the build needs no database, and the
+// laptop then never has the build and the containers competing for memory.
+if (PROD) buildIfNeeded();
+
+if (!has("docker", ["info"])) fail("Docker is not running. Start Docker Desktop first.");
 const status = run("pnpm", ["exec", "supabase", "status"], { capture: true, allowFail: true });
 if (status.status !== 0) {
   log("dev", "local Supabase is not running, starting it (run `pnpm demo:up` if this is a fresh machine)");
@@ -19,11 +48,42 @@ if (status.status !== 0) {
 }
 await ensureChain();
 
-const app = spawn("pnpm", ["--filter", "@artwall/web", "dev"], {
-  cwd: ROOT,
-  stdio: "inherit",
-  shell: process.platform === "win32",
-});
+const app = PROD
+  ? spawn("pnpm", ["--filter", "@artwall/web", "exec", "next", "start", "-p", "3000"], {
+      cwd: ROOT,
+      stdio: "inherit",
+      shell,
+      env: { ...prodEnv, NODE_OPTIONS: `--max-old-space-size=${SERVE_HEAP_MB}` },
+    })
+  : spawn("pnpm", ["--filter", "@artwall/web", "dev"], { cwd: ROOT, stdio: "inherit", shell });
+
+function buildIfNeeded() {
+  // Fingerprint of what the build depends on: the commit, uncommitted edits,
+  // and the demo settings (NEXT_PUBLIC_* values are baked in at build time).
+  const head = run("git", ["rev-parse", "HEAD"], { capture: true, allowFail: true }).stdout ?? "";
+  const dirty = run("git", ["status", "--porcelain", "--", "apps/web", "packages"], { capture: true, allowFail: true }).stdout ?? "";
+  const fingerprint = createHash("sha256").update(head).update(dirty).update(readFileSync(ENV_FILE)).digest("hex");
+  const stamp = join(STATE_DIR, "build-fingerprint");
+  const built = existsSync(join(WEB, ".next", "BUILD_ID")) && existsSync(stamp) && readFileSync(stamp, "utf8") === fingerprint;
+  if (built && !FORCE_BUILD) {
+    log("start", "build is up to date (pass --rebuild to build again)");
+    return;
+  }
+  log("start", `building the app once (webpack, Node heap ${BUILD_HEAP_MB} MB, a few minutes). Close the browser and other apps if memory is tight.`);
+  const build = run("pnpm", ["--filter", "@artwall/web", "exec", "next", "build", "--webpack"], {
+    allowFail: true,
+    env: { ...prodEnv, NODE_OPTIONS: `--max-old-space-size=${BUILD_HEAP_MB}`, NEXT_BUILD_CPUS: "1" },
+  });
+  if (build.status !== 0) {
+    fail(
+      "The build failed. If it ran out of memory: `pnpm demo:down` (frees Docker's memory), close other apps, then `pnpm demo:start --rebuild`. " +
+        "`DEMO_BUILD_HEAP_MB=2048` gives Node more room if the machine has it."
+    );
+  }
+  mkdirSync(STATE_DIR, { recursive: true });
+  writeFileSync(stamp, fingerprint);
+}
+
 app.on("exit", (code) => process.exit(code ?? 0));
 
 const BASE = "http://localhost:3000";

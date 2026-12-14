@@ -18,7 +18,8 @@ Sepolia, Razorpay live keys, email, IPFS or Redis.
 
 ```bash
 pnpm demo:up      # first time, and after pulling new migrations (safe to re-run)
-pnpm demo:dev     # starts the app on http://localhost:3000 plus the background jobs
+pnpm demo:start   # use this for the demo: low-memory app on http://localhost:3000 plus the background jobs
+pnpm demo:dev     # same, but with next dev and hot reload (needs a lot more memory)
 pnpm demo:down    # stop everything, keep the data
 pnpm demo:reset   # stop everything and wipe the demo data
 ```
@@ -30,15 +31,17 @@ kept in `.demo/`), `DeployAll.s.sol` (six contracts, addresses in
 the seed (22 accounts, 7 artworks covering the Bible's six paths, a WallOS
 venue, exhibitions, orders, a 3D virtual building).
 
-`demo:dev` runs `next dev` and, every 15 to 60 seconds, the same cron jobs the
-production scheduler runs: chain outbox (sends queued chain writes), chain
+`demo:start` and `demo:dev` both run, every 15 to 60 seconds, the same cron
+jobs the production scheduler runs: chain outbox (sends queued chain writes), chain
 indexer (reads events back into provenance), Merkle anchoring, demand
 aggregation and notifications.
 
 ### Where the demo settings live
 
-`apps/web/.env.development.local` overrides `apps/web/.env` only under
-`pnpm dev`. It points the database and sign-in at the local Supabase, the
+`apps/web/.env.development.local` holds the demo settings. Under `demo:dev`
+Next reads it and it overrides `apps/web/.env`; under `demo:start` the script
+passes the same values to the build and the server as environment variables,
+which also win over `.env`. It points the database and sign-in at the local Supabase, the
 chain at Anvil, and blanks Pinata, Resend, Upstash and any non-test Razorpay
 key. **Cloudinary is not overridden**: artwork images you upload during the
 demo go to the Cloudinary account in your `.env`. `pnpm demo:reset` deletes
@@ -46,9 +49,28 @@ the file; your own `.env` is never edited.
 
 ### Memory
 
-Docker has 3.8 GB on the laptop this was written for. If `supabase start`
-fails or Docker stops responding, close other containers first
-(`docker ps`), then run `pnpm demo:up` again.
+Docker has 3.8 GB on the laptop this was written for, and `next dev`
+(Turbopack) ran that laptop out of memory during sign-in tests ("os error
+1450", "Allocation error: not enough memory"). Use `pnpm demo:start` for the
+demo:
+
+- The first run builds the app once with webpack, Node heap capped at 1.5 GB
+  and one page-generation worker. It takes 2 to 3 minutes and peaked at about
+  3 GB in a test on a Linux machine. It runs **before** Docker's services
+  start, so the two never compete. Close the browser while it builds.
+- After that it runs `next start`, which stayed at about 190 MB after loading
+  the main pages. Later runs skip the build unless the code or the demo
+  settings changed (`pnpm demo:start --rebuild` forces one).
+- If the build still runs out of memory: `pnpm demo:down`, close other apps,
+  then `pnpm demo:start --rebuild`. `DEMO_BUILD_HEAP_MB=2048` raises the cap
+  if the machine has room; `DEMO_SERVE_HEAP_MB` sets the server's (default
+  1024).
+- Local Supabase already runs only the database, sign-in and its gateway
+  (everything else is excluded with `-x`). If `supabase start` fails or Docker
+  stops responding, close other containers (`docker ps`) and run
+  `pnpm demo:up` again.
+- `demo:start` has no hot reload: after pulling new code, stop it and run it
+  again, and it rebuilds.
 
 ## Accounts
 
@@ -185,7 +207,7 @@ come with them: 0101 (mint, `fix/mint-from-studio`) and 0102 (venue owner).
 |---|---|
 | `supabase start` fails | Docker running? Free memory, `pnpm demo:down`, retry. |
 | Sign-in says invalid credentials | Re-run `pnpm demo:up` (it rewrites `SEED-CREDENTIALS.md`). |
-| Chain writes stay `pending` | `pnpm demo:dev` must be running (it runs the jobs). Check `/physical-wall/admin/console/blockchain-admin/chain`. |
+| Chain writes stay `pending` | `pnpm demo:start` (or `demo:dev`) must be running: it runs the jobs. Check `/physical-wall/admin/console/blockchain-admin/chain`. |
 | Mint fails with "wrong network" | Switch the wallet to chain 31337. |
 | Wallet says nonce too high after `demo:reset` | In the wallet, clear activity / reset the account. |
 | Contracts changed (new commits) | `pnpm demo:reset` then `pnpm demo:up` redeploys. |
