@@ -245,7 +245,7 @@ contract ArtworkRegistry is ArtwallUpgradeable, IERC2981 {
     /// @notice Bind the NFC tag hash for an artwork registered without one.
     ///         A tag hash, once set, is never changed — rebinding would
     ///         break the physical-to-digital provenance commitment.
-    function bindNfcTag(uint256 tokenId, bytes32 nfcTagUidHash) external whenNotPaused onlyOperator {
+    function bindNfcTag(uint256 tokenId, bytes32 nfcTagUidHash) external whenNotPaused onlyOperator rateLimited {
         Artwork storage a = _artworks[tokenId];
         if (!a.exists) revert UnknownArtwork(tokenId);
         require(nfcTagUidHash != bytes32(0), "tag hash is zero");

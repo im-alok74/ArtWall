@@ -481,6 +481,7 @@ describe("per-seller fulfilment, refunds, escrow release and payouts", () => {
 
   it("with CHAIN_OUTBOX_ENABLED the release queues the artwork registration and the settlement, consistently", async () => {
     vi.stubEnv("CHAIN_OUTBOX_ENABLED", "true");
+    vi.stubEnv("CHAIN_NFC_HASH_KEY", "k".repeat(32)); // the outbox is off without it (startup-check.ts)
     try {
       const { a, soA } = await releaseOneOrder();
       const rows = await outboxFor(a.art);
@@ -503,6 +504,7 @@ describe("per-seller fulfilment, refunds, escrow release and payouts", () => {
 
   it("a buyer with a linked wallet gets the artwork transferred; the artist owner is the default without one", async () => {
     vi.stubEnv("CHAIN_OUTBOX_ENABLED", "true");
+    vi.stubEnv("CHAIN_NFC_HASH_KEY", "k".repeat(32)); // the outbox is off without it (startup-check.ts)
     const wallet = "0x00000000000000000000000000000000000000d4";
     try {
       const { a, soA } = await releaseOneOrder(wallet);
