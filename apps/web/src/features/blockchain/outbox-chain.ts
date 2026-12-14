@@ -6,8 +6,8 @@ import type { LocalAccount } from "viem";
 import { TransactionReceiptNotFoundError } from "viem";
 
 import { chainFor, publicClientFor, resilientTransport, DEFAULT_CHAIN_ID } from "@/lib/blockchain/chain";
-import { AlreadyAppliedError, type OutboxChain } from "@/features/blockchain/outbox-core";
-import { isAlreadyApplied, prepareCall, type ContractAddresses } from "@/features/blockchain/outbox-calls";
+import { AlreadyAppliedError, DailyCapReachedError, type OutboxChain } from "@/features/blockchain/outbox-core";
+import { isAlreadyApplied, isDailyCapReached, prepareCall, type ContractAddresses } from "@/features/blockchain/outbox-calls";
 import { kmsAccount } from "@/features/blockchain/kms-signer";
 import { awsKmsSigner } from "@/features/blockchain/kms-signer-aws";
 
@@ -62,6 +62,7 @@ export async function viemOutboxChain(
         return await wallet.writeContract(request as never);
       } catch (err) {
         if (isAlreadyApplied(err, call.alreadyAppliedErrors) || call.appliedByRevert?.(err)) throw new AlreadyAppliedError();
+        if (isDailyCapReached(err)) throw new DailyCapReachedError();
         throw err;
       }
     },

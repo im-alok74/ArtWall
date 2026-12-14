@@ -70,4 +70,19 @@ contract DeployAllTest is Test {
         assertFalse(d.wall.hasRole(op, address(d.revenue)));
         assertFalse(d.wall.hasRole(recorder, operator));
     }
+
+    /// §118: every proxied contract starts with a nonzero daily write cap.
+    function test_dailyWriteCapSetOnEveryContract() public view {
+        ArtwallUpgradeable[5] memory all = [
+            ArtwallUpgradeable(address(d.artwork)),
+            ArtwallUpgradeable(address(d.wall)),
+            ArtwallUpgradeable(address(d.merkle)),
+            ArtwallUpgradeable(address(d.revenue)),
+            ArtwallUpgradeable(address(d.exhibition))
+        ];
+        for (uint256 i = 0; i < 5; i++) {
+            assertEq(all[i].dailyWriteCap(), script.dailyWriteCap());
+            assertGt(all[i].dailyWriteCap(), 0);
+        }
+    }
 }

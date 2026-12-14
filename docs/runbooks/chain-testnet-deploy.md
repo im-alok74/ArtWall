@@ -92,8 +92,9 @@ Then discard `DEPLOYER_PRIVATE_KEY`.
 
 ## 5. Optional hardening before wiring the app
 
-- `cast send <each proxy> "setDailyWriteCap(uint256)" 500` from the admin (Safe):
-  a leaked operator key can then write at most 500 records a day.
+- `DeployAll` already sets `dailyWriteCap` to 500 on every proxy (`DAILY_WRITE_CAP` to
+  change it; 0 is refused), so a leaked operator key can write at most that many records
+  a day per contract. The Safe raises it with `setDailyWriteCap(uint256)` if real volume needs more.
 - `cast send <RevenueDistributor> "setMaxSaleValue(uint256)" ...` only matters for
   the payable `distribute`, which the app does not use.
 
@@ -176,6 +177,7 @@ switched on are not back-filled.
 | Stop new chain writes now | Set `CHAIN_OUTBOX_ENABLED=false` (rows already queued stay; the worker keeps draining them unless you also unset `CHAIN_OPERATOR_KMS_KEY_ID` / `CHAIN_OPERATOR_PRIVATE_KEY`). |
 | Stop everything on chain | Pauser (the Safe) calls `pause()` on each proxy. All Phase 1 writes revert while paused. |
 | Bad contract logic | Schedule an upgrade (`scheduleUpgrade`), wait the 2-day timelock, `upgradeToAndCall`. On testnet it is usually faster to redeploy and update the addresses. |
+| Daily cap used up | The outbox defers capped writes to just after 00:00 UTC without spending an attempt, and alerts the admins once that day. If real volume caused it, the Safe raises it with `setDailyWriteCap`. If not (a leaked operator key may have spent it): the pauser `pause()`s the proxies, the Safe revokes `OPERATOR_ROLE` from the old key and grants a new one, then calls `setDailyWriteCap` (setting it again also covers the case where the leak lowered nothing but you want a fresh value) and `unpause()`s. Writes counted today stay counted until 00:00 UTC. |
 | Leaked operator key | Safe revokes `OPERATOR_ROLE` on every proxy and grants it to a new address; rotate `CHAIN_OPERATOR_PRIVATE_KEY`, or for KMS disable the key and create a new one. |
 
 ## Reorg
@@ -211,8 +213,10 @@ nothing, reports `reorgAt` on every run and alerts the admins. To resume:
   copy). There is no buyer-facing screen for it yet, only the API and the artist panel. A transfer has
   no on-chain "already applied" revert, so it relies on the idempotency key alone. Run end to end on a
   local Anvil with the real contracts (register, transfer, settle, then indexed as `transferred`).
-- Slither, a 10,000-call Echidna run, a manual upgrade-layout diff and a gas table are in
-  `contracts/SLITHER.md`. Aderyn, the 100,000-call Echidna run and an external audit are not done.
+- Slither, the Echidna runs (10,000 calls, then the 100,000-call run recorded on 2026-12-09:
+  100,020 calls, all 5 properties passing), a manual upgrade-layout diff and a gas table are in
+  `contracts/SLITHER.md`. Foundry invariants for the registry and exhibitions are in
+  `contracts/test/RegistryExhibitionInvariant.t.sol`. Aderyn and an external audit are not done.
 - This runbook has not been executed against Base Sepolia. The commands match
   what ran on a local Anvil node; the testnet-specific parts (explorer
   verification, Safe, faucet) are untested.

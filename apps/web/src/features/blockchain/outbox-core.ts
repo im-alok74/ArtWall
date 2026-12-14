@@ -7,6 +7,7 @@
  *      |  \--AlreadyApplied------------------------------> confirmed
  *      |  \--submit fails--> pending (backoff) ... --max attempts--> dead
  *   submitted --reverted--> dead      submitted --lost/reorged--> pending
+ *   pending --DailyWriteCapReached--> pending (just after 00:00 UTC, attempt not counted)
  *
  * Nothing is lost if the process dies at any arrow: rows are durable, a claim
  * goes stale and is re-taken, and re-submitting an already-applied write is a
@@ -55,6 +56,24 @@ export class AlreadyAppliedError extends Error {
   }
 }
 
+/**
+ * The contract refused the write because its §118 daily write cap is used up.
+ * Not the write's fault: the cap resets at 00:00 UTC, so the row waits for
+ * that without spending one of its attempts.
+ */
+export class DailyCapReachedError extends Error {
+  constructor(message = "daily write cap reached on chain") {
+    super(message);
+    this.name = "DailyCapReachedError";
+  }
+}
+
+/** One minute past the next 00:00 UTC (the contract counts days as timestamp / 1 day). */
+export function nextUtcMidnight(now: Date): Date {
+  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 1, 0));
+  return d;
+}
+
 export interface OutboxOptions {
   maxAttempts: number;
   /** Blocks on top of the receipt before a row counts as confirmed (reorg safety). */
@@ -82,6 +101,8 @@ export interface OutboxRunResult {
   retried: number;
   dead: number;
   requeued: number;
+  /** Rows deferred to the next UTC day because the contract's daily cap is used up. */
+  capped: number;
 }
 
 export async function runOutbox(
@@ -91,7 +112,7 @@ export async function runOutbox(
   options: Partial<OutboxOptions> = {},
 ): Promise<OutboxRunResult> {
   const o = { ...DEFAULT_OUTBOX_OPTIONS, ...options };
-  const r: OutboxRunResult = { submitted: 0, confirmed: 0, retried: 0, dead: 0, requeued: 0 };
+  const r: OutboxRunResult = { submitted: 0, confirmed: 0, retried: 0, dead: 0, requeued: 0, capped: 0 };
 
   // 1. Submit what is due.
   for (const row of await store.claimDue(now, o.batch)) {
@@ -103,6 +124,12 @@ export async function runOutbox(
       if (err instanceof AlreadyAppliedError) {
         await store.markConfirmed(row.id, now, null);
         r.confirmed++;
+        continue;
+      }
+      if (err instanceof DailyCapReachedError) {
+        // Attempts unchanged: a cap that resets at midnight must not dead-letter real sales.
+        await store.markRetry(row.id, row.attempts, nextUtcMidnight(now), err.message);
+        r.capped++;
         continue;
       }
       const attempts = row.attempts + 1;
